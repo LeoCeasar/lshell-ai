@@ -1,0 +1,12 @@
+[Unit]
+Description=DSS Client guard socket
+PartOf=dss-client.target
+Requires=dss-runtime.service
+After=dss-runtime.service
+
+[Socket]
+ListenStream=/run/dss/guard.sock
+SocketUser=root
+SocketGroup=devops
+SocketMode=0660
+RemoveOnStop=yes

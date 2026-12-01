@@ -22,6 +22,12 @@ Policy diagnostics entrypoint:
 
 - `lshell.config.diagnostics.policy_command_decision` -> canonical authorizer path
 
+## Direct Argument Execution
+
+`direct_exec = 1` selects one literal command with an absolute executable path or a supported built-in. An exact allow rule compares individual arguments. Quoted whitespace, escaped spaces, and literal dollar signs reach the child unchanged. The engine denies command lists, pipelines, assignments, and executable substitutions in this mode. SSH commands use the `overssh` allowlist. Interactive input and `policy-show` use the same parser and authorizer.
+
+DSS enables this mode in its generated lshell configuration. General lshell configurations default to shell execution with `direct_exec = 0`.
+
 ## Engine Modules
 
 - `lshell/engine/ast.py`: canonical AST structures.

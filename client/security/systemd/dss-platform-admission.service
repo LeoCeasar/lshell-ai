@@ -1,0 +1,16 @@
+[Unit]
+Description=Reverify the DSS Client security platform on this boot
+Wants=dss-client.target dss-network.service apparmor.service auditd.service
+After=dss-client.target dss-network.service apparmor.service auditd.service ssh.service ssh.socket systemd-logind.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/dss/bin/dss-platform-admission --boot
+User=root
+Group=root
+UMask=0077
+NoNewPrivileges=yes
+TimeoutStartSec=125s
+
+[Install]
+WantedBy=multi-user.target

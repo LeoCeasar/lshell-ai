@@ -1,0 +1,11 @@
+services:
+  ssh:
+    build:
+      context: ../..
+      dockerfile: tests/e2e/Dockerfile
+    network_mode: none
+    security_opt:
+      - no-new-privileges:true
+    init: true
+    environment:
+      DSS_P0_FIXTURE: "1"

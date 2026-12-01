@@ -1,0 +1,76 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dss-client"
+version = "0.1.0"
+description = "DevOps Secure Shell client components"
+requires-python = ">=3.10"
+dependencies = ["dss-shared==0.1.0", "PyYAML>=6,<7", "cryptography>=44,<50"]
+
+[project.scripts]
+dssctl = "dss_client.cli.main:main"
+dss-admin = "dss_client.admin.main:main"
+dss-broker = "dss_client.broker.main:main"
+dss-guard = "dss_client.native_guard.service:main"
+dss-http = "dss_client.handlers.health_service:main"
+dss-audit-rotate = "dss_client.audit.rotate:main"
+dss-native-audit = "dss_client.audit.native_writer:main"
+dss-runtime-prepare = "dss_client.broker.runtime:main"
+dss-network = "dss_client.platform.network:main"
+dss-kernel-audit = "dss_client.platform.kernel_audit:main"
+dss-apparmor = "dss_client.platform.kernel_apparmor:main"
+dss-platform-admission = "dss_client.platform.boot_admission:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.data-files]
+"share/dss" = [
+    "configs/capabilities.yaml",
+    "configs/default-policy.yaml",
+    "configs/nftables-layout",
+    "configs/tmpfiles-layout",
+    "configs/login-bus-layout",
+]
+"share/dss/templates" = ["configs/client.yaml", "configs/security.yaml", "configs/policy.yaml", "configs/local-overrides.yaml"]
+"share/dss/sshd" = ["security/sshd/devops.conf"]
+"share/dss/pam" = ["security/pam/dss-sshd-environment"]
+"share/dss/network" = ["security/network/devops.nft"]
+"share/dss/auditd" = ["security/auditd/denied-connect.rules"]
+"share/dss/apparmor" = ["security/apparmor/dss-login", "security/apparmor/dss-native-command", "security/apparmor/dss-native-request"]
+"share/dss/deploy" = [
+    "deploy/activate-client.sh",
+    "deploy/activate.py",
+    "deploy/disable-client.sh",
+    "deploy/extra_units.py",
+    "deploy/lifecycle.py",
+    "deploy/local_entries.py",
+    "deploy/pam_cutover.py",
+    "deploy/preflight.py",
+    "deploy/service_assets.py",
+    "deploy/ssh_cutover.py",
+    "deploy/ssh-password",
+    "deploy/uninstall-client.sh",
+    "deploy/uninstall.py",
+    "deploy/user_manager.py",
+]
+"share/dss/login" = ["security/login/dss-shell", "security/login/dss-native-request", "security/login/dss-native-bash"]
+"share/dss/dbus" = ["security/dbus/dss-devops-login.conf"]
+"share/dss/systemd" = [
+    "security/systemd/dss-audit-rotate@.service",
+    "security/systemd/dss-audit-rotate@.timer",
+    "security/systemd/dss-broker.service",
+    "security/systemd/dss-client.target",
+    "security/systemd/dss-guard.service",
+    "security/systemd/dss-guard.socket",
+    "security/systemd/dss-http.service",
+    "security/systemd/dss-http.socket",
+    "security/systemd/dss-native-audit.service",
+    "security/systemd/dss-native-audit.socket",
+    "security/systemd/dss-network.service",
+    "security/systemd/dss-platform-admission.service",
+    "security/systemd/dss-runtime.service",
+]
+"share/dss/tmpfiles" = ["security/tmpfiles/dss.conf"]

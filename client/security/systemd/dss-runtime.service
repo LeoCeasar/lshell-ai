@@ -1,0 +1,22 @@
+[Unit]
+Description=DSS Client runtime slots
+PartOf=dss-client.target
+DefaultDependencies=no
+After=local-fs.target systemd-tmpfiles-setup.service
+Before=shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/opt/dss/bin/dss-runtime-prepare
+User=root
+Group=root
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_CHOWN
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/run/dss
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX

@@ -1,0 +1,33 @@
+[Unit]
+Description=DSS Client unprivileged guard
+PartOf=dss-client.target
+Requires=dss-runtime.service
+After=dss-runtime.service
+
+[Service]
+Type=exec
+ExecStart=/opt/dss/bin/dss-guard
+Sockets=dss-guard.socket
+User=dss-guard
+Group=dss-guard
+SupplementaryGroups=devops dss-runtime
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+DevicePolicy=closed
+PrivateNetwork=yes
+PrivateTmp=yes
+ReadWritePaths=/var/log/dss/guard
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+TasksMax=32
+MemoryMax=256M
+CPUQuota=100%
+TimeoutStopSec=35s

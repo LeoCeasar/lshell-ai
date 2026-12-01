@@ -1,0 +1,3 @@
+create table inet dss_devops
+add chain inet dss_devops output { type filter hook output priority 0; policy accept; }
+add rule inet dss_devops output meta skuid @DEVOPS_UID@ counter drop

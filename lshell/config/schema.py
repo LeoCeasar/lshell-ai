@@ -49,6 +49,7 @@ INT_VALUE_KEYS = {
     "max_sessions_per_user",
     "max_background_jobs",
     "command_timeout",
+    "direct_exec",
     "max_processes",
 }
 DICT_VALUE_KEYS = {"aliases", "env_vars", "messages"}
@@ -113,6 +114,9 @@ def parse_config_value(value, key=""):
 
     if key in INT_VALUE_KEYS and not isinstance(evaluated, int):
         raise ValueError(f"'{key}' must be an integer")
+
+    if key == "direct_exec" and evaluated not in (0, 1):
+        raise ValueError("'direct_exec' must be 0 or 1")
 
     if key in LIST_VALUE_KEYS and not isinstance(evaluated, list):
         raise ValueError(f"'{key}' must be a list")

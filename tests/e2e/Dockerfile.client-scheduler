@@ -1,0 +1,6 @@
+ARG DSS_SCHEDULER_BASE=lshell-dss-t10-logind:local
+FROM $DSS_SCHEDULER_BASE
+
+RUN apt-get update -o Acquire::Languages=none \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends cron at pamtester \
+    && rm -rf /var/lib/apt/lists/*

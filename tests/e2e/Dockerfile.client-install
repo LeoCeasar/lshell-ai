@@ -1,0 +1,21 @@
+ARG DSS_INSTALL_OS_BASE=lshell-dss-p0-ssh:latest
+ARG DSS_INSTALL_RELEASE=lshell-dss-t10-client-install-wheels:local
+FROM $DSS_INSTALL_RELEASE AS release
+FROM $DSS_INSTALL_OS_BASE
+
+RUN if ! dpkg -s systemd systemd-sysv python3-venv >/dev/null 2>&1; then \
+        apt-get update -o Acquire::Languages=none \
+        && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends systemd systemd-sysv python3-venv \
+        && rm -rf /var/lib/apt/lists/*; \
+    fi
+
+COPY --from=release /wheelhouse /wheelhouse
+COPY client/deploy /src/client/deploy
+COPY client/security/sshd/devops.conf /src/client/security/sshd/devops.conf
+COPY client/src/dss_client/shell/integration.py /src/client/src/dss_client/shell/integration.py
+ENV PYTHONPATH=""
+RUN SYSTEMD_OFFLINE=1 systemctl --root=/ mask systemd-sysctl.service systemd-modules-load.service systemd-binfmt.service \
+    && SYSTEMD_OFFLINE=1 systemctl --root=/ set-default basic.target
+
+ENTRYPOINT ["/sbin/init"]
+CMD []

@@ -1,0 +1,26 @@
+ARG DSS_CLIENT_RELEASE_WHEELS=dss-client-release:local
+ARG DSS_KERNEL_RUNTIME_BASE=dss-client-kernel:local
+FROM ${DSS_CLIENT_RELEASE_WHEELS} AS releases
+FROM ${DSS_KERNEL_RUNTIME_BASE}
+ARG DSS_MANAGED_KERNEL_NETWORK=0
+RUN if test "$DSS_MANAGED_KERNEL_NETWORK" = 1; then \
+        apt-get update -o Acquire::Languages=none \
+        && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends netcat-openbsd \
+        && rm -rf /var/lib/apt/lists/*; \
+    fi
+COPY --from=releases /source-release /guest/source-release
+COPY --from=releases /candidate /guest/candidate
+COPY --from=releases /service-candidate /guest/service-candidate
+COPY --from=releases /apparmor-candidate /guest/apparmor-candidate
+COPY --from=releases /audit-candidate /guest/audit-candidate
+COPY --from=releases /network-candidate /guest/network-candidate
+COPY --from=releases /tmpfiles-candidate /guest/tmpfiles-candidate
+COPY --from=releases /login-bus-candidate /guest/login-bus-candidate
+COPY --from=releases /ssh-candidate /guest/ssh-candidate
+COPY --from=releases /extra-unit-candidate /guest/extra-unit-candidate
+COPY --from=releases /login-cutover-candidate /guest/login-cutover-candidate
+COPY client/deploy /guest/src/client/deploy
+COPY tests/e2e/run_client_kernel.sh /run-client-kernel
+RUN limit=950; \
+    if test "$DSS_MANAGED_KERNEL_NETWORK" = 1; then limit=1250; fi; \
+    sed -i "s/RuntimeMaxSec=460/RuntimeMaxSec=$limit/" /run-client-kernel

@@ -1,0 +1,193 @@
+# syntax=docker/dockerfile:1
+ARG DSS_PREVIEW_RELEASE_BASE=lshell-dss-t10-client-install-wheels:local
+ARG DSS_PREVIEW_SYSTEMD_BASE=dss-client-scheduler:local
+FROM $DSS_PREVIEW_RELEASE_BASE AS release
+
+ARG DSS_PREVIEW_MANAGED_FIXTURE=0
+COPY client /src/client
+RUN python3 - <<'PY'
+import os
+from pathlib import Path
+
+if os.environ["DSS_PREVIEW_MANAGED_FIXTURE"] == "1":
+    configs = Path("/src/client/configs")
+    registry = configs / "capabilities.yaml"
+    data = registry.read_text()
+    assert data.count("available: {}\n") == data.count("  - docker.restart\n") == 1
+    available = """available:
+  docker.restart:
+    routes: [{backend: broker, handler: docker.restart}]
+    changes_state: true
+    required_scope: [containers]
+    constraints: [containers, cooldown_seconds]
+    parameters: {container: {type: text, required: true}}
+"""
+    registry.write_text(data.replace("available: {}\n", available).replace("  - docker.restart\n", ""))
+    (configs / "security.yaml").write_text("""version: 2
+allowed_capabilities: [docker.restart]
+independent_diagnostics: []
+constraints:
+  docker.restart:
+    containers: [release-target, new-target]
+    minimum_decision: approval
+""")
+PY
+RUN mkdir /source-release /candidate /incompatible /service-candidate \
+    && cp /wheelhouse/*.whl /source-release/ \
+    && rm /source-release/dss_client-*.whl \
+    && python3 -m pip wheel --disable-pip-version-check --no-build-isolation --no-index --no-deps \
+       --wheel-dir /source-release /src/client \
+    && cp /wheelhouse/*.whl /candidate/ \
+    && rm /candidate/dss_client-*.whl \
+    && cp /candidate/*.whl /incompatible/ \
+    && sed -i 's/^version = "0.1.0"/version = "0.1.1"/' /src/client/pyproject.toml \
+    && python3 -m pip wheel --disable-pip-version-check --no-build-isolation --no-index --no-deps \
+       --wheel-dir /candidate /src/client
+
+RUN cp -a /src/client /src/service-client \
+    && sed -i 's/^version = "0.1.1"/version = "0.1.3"/' /src/service-client/pyproject.toml \
+    && printf '\n[Service]\nEnvironment=DSS_RELEASE_FIXTURE_UNIT=loaded\n' >> /src/service-client/security/systemd/dss-guard.service \
+    && printf '\n[Service]\nEnvironment=DSS_RELEASE_FIXTURE_UNIT=loaded\n' >> /src/service-client/security/systemd/dss-broker.service \
+    && cp /candidate/*.whl /service-candidate/ \
+    && rm /service-candidate/dss_client-*.whl \
+    && python3 -m pip wheel --disable-pip-version-check --no-build-isolation --no-index --no-deps \
+       --wheel-dir /service-candidate /src/service-client \
+    && cd /service-candidate && sha256sum -- *.whl > SHA256SUMS
+
+RUN cp -a /src/client /src/apparmor-client \
+    && sed -i 's/^version = "0.1.1"/version = "0.1.4"/' /src/apparmor-client/pyproject.toml \
+    && sed -i '/^}$/i\  audit /run/dss-apparmor-release-probe r,' /src/apparmor-client/security/apparmor/dss-login \
+    && mkdir /apparmor-candidate && cp /candidate/*.whl /apparmor-candidate/ \
+    && rm /apparmor-candidate/dss_client-*.whl \
+    && python3 -m pip wheel --disable-pip-version-check --no-build-isolation --no-index --no-deps \
+       --wheel-dir /apparmor-candidate /src/apparmor-client \
+    && cd /apparmor-candidate && sha256sum -- *.whl > SHA256SUMS
+
+RUN cp -a /src/client /src/audit-client \
+    && sed -i 's/^version = "0.1.1"/version = "0.1.5"/' /src/audit-client/pyproject.toml \
+    && sed -i '1s/ -k / -F success=0 -k /' /src/audit-client/security/auditd/denied-connect.rules \
+    && mkdir /audit-candidate && cp /candidate/*.whl /audit-candidate/ \
+    && rm /audit-candidate/dss_client-*.whl \
+    && python3 -m pip wheel --disable-pip-version-check --no-build-isolation --no-index --no-deps \
+       --wheel-dir /audit-candidate /src/audit-client \
+    && cd /audit-candidate && sha256sum -- *.whl > SHA256SUMS
+
+RUN cp -a /src/client /src/network-client \
+    && sed -i 's/^version = "0.1.1"/version = "0.1.6"/' /src/network-client/pyproject.toml \
+    && sed -i 's/ counter drop$/ counter drop comment "DSS egress release-2"/' /src/network-client/security/network/devops.nft \
+    && mkdir /network-candidate && cp /candidate/*.whl /network-candidate/ \
+    && rm /network-candidate/dss_client-*.whl \
+    && python3 -m pip wheel --disable-pip-version-check --no-build-isolation --no-index --no-deps \
+       --wheel-dir /network-candidate /src/network-client \
+    && cd /network-candidate && sha256sum -- *.whl > SHA256SUMS
+
+RUN cp -a /src/client /src/tmpfiles-client \
+    && sed -i 's/^version = "0.1.1"/version = "0.1.7"/' /src/tmpfiles-client/pyproject.toml \
+    && sed -i 's/:0640 :devops/:0600 :devops/' /src/tmpfiles-client/security/tmpfiles/dss.conf \
+    && mkdir /tmpfiles-candidate && cp /candidate/*.whl /tmpfiles-candidate/ \
+    && rm /tmpfiles-candidate/dss_client-*.whl \
+    && python3 -m pip wheel --disable-pip-version-check --no-build-isolation --no-index --no-deps \
+       --wheel-dir /tmpfiles-candidate /src/tmpfiles-client \
+    && cd /tmpfiles-candidate && sha256sum -- *.whl > SHA256SUMS
+
+RUN cp -a /src/client /src/login-bus-client \
+    && sed -i 's/^version = "0.1.1"/version = "0.1.8"/' /src/login-bus-client/pyproject.toml \
+    && sed -i '/^  <\/policy>/i\    <deny send_destination="org.freedesktop.login1" send_path="/org/freedesktop/login1"\n          send_type="method_call" send_member="ListSessions"/>' /src/login-bus-client/security/dbus/dss-devops-login.conf \
+    && mkdir /login-bus-candidate && cp /candidate/*.whl /login-bus-candidate/ \
+    && rm /login-bus-candidate/dss_client-*.whl \
+    && python3 -m pip wheel --disable-pip-version-check --no-build-isolation --no-index --no-deps \
+       --wheel-dir /login-bus-candidate /src/login-bus-client \
+    && cd /login-bus-candidate && sha256sum -- *.whl > SHA256SUMS
+
+RUN cp -a /src/client /src/ssh-client \
+    && sed -i 's/^version = "0.1.1"/version = "0.1.9"/' /src/ssh-client/pyproject.toml \
+    && sed -i 's/ClientAliveInterval 300/ClientAliveInterval 240/' /src/ssh-client/security/sshd/devops.conf \
+    && sed -i 's/user_readenv=0 envfile=/user_readenv=0 readenv=1 envfile=/' /src/ssh-client/security/pam/dss-sshd-environment \
+    && mkdir /ssh-candidate && cp /candidate/*.whl /ssh-candidate/ \
+    && rm /ssh-candidate/dss_client-*.whl \
+    && python3 -m pip wheel --disable-pip-version-check --no-build-isolation --no-index --no-deps \
+       --wheel-dir /ssh-candidate /src/ssh-client \
+    && cd /ssh-candidate && sha256sum -- *.whl > SHA256SUMS
+
+RUN cp -a /src/client /src/unit-client \
+    && sed -i 's/^version = "0.1.1"/version = "0.1.10"/' /src/unit-client/pyproject.toml \
+    && printf '[Unit]\nDescription=DSS release command verification\n[Service]\nType=oneshot\nNoNewPrivileges=yes\nExecStart=/opt/dss/bin/dss-network --help\n' \
+       > /src/unit-client/security/systemd/dss-extra-verify.service \
+    && sed -i '/"security\/systemd\/dss-network.service",/a\    "security/systemd/dss-extra-verify.service",' /src/unit-client/pyproject.toml \
+    && mkdir /extra-unit-candidate && cp /candidate/*.whl /extra-unit-candidate/ \
+    && rm /extra-unit-candidate/dss_client-*.whl \
+    && python3 -m pip wheel --disable-pip-version-check --no-build-isolation --no-index --no-deps \
+       --wheel-dir /extra-unit-candidate /src/unit-client \
+    && cd /extra-unit-candidate && sha256sum -- *.whl > SHA256SUMS
+
+RUN cp -a /src/unit-client /src/unit-revision-client \
+    && sed -i 's/^version = "0.1.10"/version = "0.1.12"/' /src/unit-revision-client/pyproject.toml \
+    && sed -i 's/Description=DSS release command verification/Description=DSS release diagnostic verification/' \
+       /src/unit-revision-client/security/systemd/dss-extra-verify.service \
+    && mkdir /extra-unit-revision && cp /candidate/*.whl /extra-unit-revision/ \
+    && rm /extra-unit-revision/dss_client-*.whl \
+    && python3 -m pip wheel --disable-pip-version-check --no-build-isolation --no-index --no-deps \
+       --wheel-dir /extra-unit-revision /src/unit-revision-client \
+    && cd /extra-unit-revision && sha256sum -- *.whl > SHA256SUMS
+
+RUN cp -a /src/ssh-client /src/login-cutover-client \
+    && sed -i 's/^version = "0.1.9"/version = "0.1.11"/' /src/login-cutover-client/pyproject.toml \
+    && cp /src/login-bus-client/security/dbus/dss-devops-login.conf /src/login-cutover-client/security/dbus/ \
+    && mkdir /login-cutover-candidate && cp /candidate/*.whl /login-cutover-candidate/ \
+    && rm /login-cutover-candidate/dss_client-*.whl \
+    && python3 -m pip wheel --disable-pip-version-check --no-build-isolation --no-index --no-deps \
+       --wheel-dir /login-cutover-candidate /src/login-cutover-client \
+    && cd /login-cutover-candidate && sha256sum -- *.whl > SHA256SUMS
+
+RUN python3 - <<'PY'
+from pathlib import Path
+
+candidate = Path("/src/client/src/dss_client/platform/release_state.py")
+source = candidate.read_text()
+line = "    verify_active_ledger(active, approval)\n"
+assert source.count(line) == 1
+candidate.write_text(source.replace(line, line + '''
+    import ctypes
+    import socket
+    if os.getpid() != 1 or ctypes.CDLL(None).prctl(23, 21, 0, 0, 0) != 0:
+        raise PolicyError("candidate process has no private PID namespace or retains a mount capability")
+    for filename in ("/var/lib/dss/authorization/local.sqlite3", "/etc/dss/lshell-devops.conf",
+                     "/opt/dss/.dss-release", "/run/dss/broker.sock"):
+        if Path(filename).exists():
+            raise PolicyError("candidate can see a production path")
+    try:
+        socket.socket(socket.AF_UNIX, socket.SOCK_STREAM).close()
+    except PermissionError:
+        pass
+    else:
+        raise PolicyError("candidate can open a Unix socket")
+    with sqlite3.connect(approval.path) as db:
+        db.execute("UPDATE requests SET state=? WHERE state=?", ("APPROVED", "REVOKED"))
+'''))
+metadata = Path("/src/client/pyproject.toml")
+metadata.write_text(metadata.read_text().replace('version = "0.1.1"', 'version = "0.1.2"', 1))
+PY
+
+RUN python3 -m pip wheel --disable-pip-version-check --no-build-isolation --no-index --no-deps \
+       --wheel-dir /incompatible /src/client \
+    && cd /source-release && sha256sum -- *.whl > SHA256SUMS \
+    && cd /candidate && sha256sum -- *.whl > SHA256SUMS \
+    && cd /incompatible && sha256sum -- *.whl > SHA256SUMS
+
+FROM $DSS_PREVIEW_SYSTEMD_BASE
+COPY --from=release /source-release /source-release
+COPY --from=release /candidate /candidate
+COPY --from=release /incompatible /incompatible
+COPY --from=release /service-candidate /service-candidate
+COPY --from=release /apparmor-candidate /apparmor-candidate
+COPY --from=release /audit-candidate /audit-candidate
+COPY --from=release /network-candidate /network-candidate
+COPY --from=release /tmpfiles-candidate /tmpfiles-candidate
+COPY --from=release /login-bus-candidate /login-bus-candidate
+COPY --from=release /ssh-candidate /ssh-candidate
+COPY --from=release /extra-unit-candidate /extra-unit-candidate
+COPY --from=release /extra-unit-revision /extra-unit-revision
+COPY --from=release /login-cutover-candidate /login-cutover-candidate
+COPY client/deploy /src/client/deploy
+COPY server/src /fixture/server
+COPY tests/e2e/client_release_managed_seed.py /fixture/seed-managed.py

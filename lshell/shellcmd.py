@@ -89,7 +89,11 @@ class ShellCmd(cmd.Cmd, object):
         added a do_uname in the ShellCmd class!
         """
 
-        # in case the configuration file has been modified, reload it
+        self._execute_input_command()
+        return object.__getattribute__(self, attr)
+
+    def _execute_input_command(self):
+        # Re-read the policy when its configuration file has changed.
         if self.conf["config_mtime"] != os.path.getmtime(self.conf["configfile"]):
             session_id = self.conf.get("session_id")
             self.conf = CheckConfig(
@@ -103,11 +107,10 @@ class ShellCmd(cmd.Cmd, object):
         if self.conf["timer"] > 0:
             self.mytimer(0)
 
-        # replace $? with the exit code
-        self.g_line = utils.replace_exit_code(self.g_line, self.retcode)
-
-        if isinstance(self.conf["aliases"], dict):
-            self.g_line = utils.get_aliases(self.g_line, self.conf["aliases"])
+        if self.conf.get("direct_exec") != 1:
+            self.g_line = utils.replace_exit_code(self.g_line, self.retcode)
+            if isinstance(self.conf["aliases"], dict):
+                self.g_line = utils.get_aliases(self.g_line, self.conf["aliases"])
 
         self.log.info(f'CMD: "{self.g_line}"')
 
@@ -117,13 +120,16 @@ class ShellCmd(cmd.Cmd, object):
 
         if self.conf["timer"] > 0:
             self.mytimer(self.conf["timer"])
-        return object.__getattribute__(self, attr)
 
     def run_overssh(self):
         """This method checks if the user is trying to SCP a file onto the
         server. If this is the case, it checks if the user is allowed to use
         SCP or not, and    acts as requested. : )
         """
+        if self.conf.get("direct_exec") == 1 and "ssh" in self.conf:
+            remote = "SSH_CONNECTION" in os.environ or "SSH_CLIENT" in os.environ
+            sys.exit(utils.cmd_parse_execute(self.conf["ssh"], shell_context=self, ssh=remote))
+
         def _execute_trusted_ssh_protocol(trusted_protocol=False):
             # Protocol commands are still validated in run_overssh, then
             # executed through the regular command path so policy settings
@@ -406,12 +412,13 @@ class ShellCmd(cmd.Cmd, object):
                             else:
                                 # chop \n
                                 line = line[:-1]
-                        if len(line) > 1 and line.startswith("\\"):
+                        direct = self.conf.get("direct_exec") == 1
+                        if not direct and len(line) > 1 and line.startswith("\\"):
                             # implying previous partial line
                             line = line[:1].replace("\\", "", 1)
                         if partial_line:
                             line = partial_line + line
-                        if line.endswith("\\"):
+                        if not direct and line.endswith("\\"):
                             # continuation character. First partial line.
                             # We shall expect the command to continue in
                             # a new line. Change to bash like PS2 prompt to
@@ -419,7 +426,7 @@ class ShellCmd(cmd.Cmd, object):
                             partial_line = line.strip("\\")
                             self.conf["promptprint"] = self.prompt2  # switching to PS2
                             continue
-                        elif line.count('"') % 2 != 0 or line.count("'") % 2 != 0:
+                        elif not direct and (line.count('"') % 2 != 0 or line.count("'") % 2 != 0):
                             # unclosed quotes detected
                             partial_line = line
                             self.conf["promptprint"] = self.prompt2  # switching to PS2
@@ -538,6 +545,11 @@ class ShellCmd(cmd.Cmd, object):
         self.g_cmd, self.g_arg, self.g_line = [cmd, arg, line]
         if not line:
             return self.emptyline()
+        if self.conf.get("direct_exec") == 1 and cmd not in ("EOF", "quit"):
+            self.lastcmd = line
+            if not line.startswith("#"):
+                self._execute_input_command()
+            return False
         if cmd is None or cmd == "":
             stripped = line.lstrip()
             # Keep comment/shebang lines ignored (script compatibility),

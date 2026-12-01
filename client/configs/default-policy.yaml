@@ -1,0 +1,5 @@
+# The candidate has no accepted production execution routes.
+version: 2
+revision: dss-v1-2-candidate-1
+default_action: deny
+permissions: {}

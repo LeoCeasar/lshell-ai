@@ -32,6 +32,7 @@ DISPLAY_KEY_ORDER = [
     "forbidden",
     "sudo_commands",
     "strict",
+    "direct_exec",
     "warning_counter",
     "path",
     "home_path",
@@ -100,6 +101,7 @@ def _build_runtime_policy(conf_raw, username):
         "warning_counter",
         "overssh",
         "strict",
+        "direct_exec",
         "aliases",
         "messages",
         "allowed_cmd_path",
@@ -109,7 +111,7 @@ def _build_runtime_policy(conf_raw, username):
         "scp_download",
     ]:
         try:
-            if len(conf_raw[item]) == 0:
+            if len(conf_raw[item]) == 0 and item != "direct_exec":
                 policy[item] = ""
             else:
                 policy[item] = _safe_eval(conf_raw[item], item)
@@ -250,14 +252,10 @@ def resolve_policy(configfile, username, groups):
 def policy_command_decision(command_line, policy):
     """Determine whether a command would be allowed and why."""
     from lshell.engine import authorizer as engine_authorizer  # pylint: disable=import-outside-toplevel
-    from lshell.engine import normalizer as engine_normalizer  # pylint: disable=import-outside-toplevel
-    from lshell.engine import parser as engine_parser  # pylint: disable=import-outside-toplevel
     from lshell.engine import reasons as engine_reasons  # pylint: disable=import-outside-toplevel
 
-    parsed = engine_parser.parse(command_line)
-    canonical = engine_normalizer.normalize(parsed)
-    decision = engine_authorizer.authorize(
-        canonical,
+    decision = engine_authorizer.authorize_line(
+        command_line,
         policy,
         mode="policy",
         check_current_dir=False,

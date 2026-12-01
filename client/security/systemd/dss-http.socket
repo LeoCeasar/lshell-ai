@@ -1,0 +1,12 @@
+[Unit]
+Description=DSS Client HTTP worker socket
+PartOf=dss-client.target
+Requires=dss-runtime.service
+After=dss-runtime.service
+
+[Socket]
+ListenStream=/run/dss/health.sock
+SocketUser=root
+SocketGroup=root
+SocketMode=0600
+RemoveOnStop=yes

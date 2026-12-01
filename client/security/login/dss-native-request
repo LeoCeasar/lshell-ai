@@ -1,0 +1,4 @@
+#!/opt/dss/bin/python -IB
+from dss_client.shell.native_request import main
+
+raise SystemExit(main())

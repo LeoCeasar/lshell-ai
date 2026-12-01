@@ -1,0 +1,15 @@
+#!/usr/bin/python3.12 -IB
+"""Adapt stock lshell's -c subprocess to the one approved native argv."""
+
+import os
+import re
+import sys
+
+
+command = os.environ.get("DSS_NATIVE_COMMAND", "")
+if (sys.argv[1:] != ["-c", command] or len(command) > 8192
+        or re.fullmatch(r"/usr/bin/df(?: [A-Za-z0-9_./=:+-]+)+", command) is None):
+    raise SystemExit(126)
+
+argv = command.split(" ")
+os.execve(argv[0], argv, {"LC_ALL": "C.UTF-8", "PATH": "/usr/bin:/bin"})

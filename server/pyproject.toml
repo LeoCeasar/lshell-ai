@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dss-server"
+version = "0.1.0"
+description = "DSS central authorization and policy service"
+requires-python = ">=3.10"
+dependencies = ["dss-shared==0.1.0", "cryptography>=44,<50", "fastapi>=0.115,<1", "uvicorn>=0.34,<1"]
+
+[project.optional-dependencies]
+test = ["httpx>=0.28,<1", "pytest>=7"]
+
+[project.scripts]
+dss-server = "dss_server.main:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+"dss_server.database" = ["migrations/*.sql"]
+"dss_server.web" = ["*.html", "*.js", "*.css"]

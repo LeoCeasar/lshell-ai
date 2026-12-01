@@ -1,0 +1,32 @@
+[Unit]
+Description=DSS standalone native execution and audit writer
+PartOf=dss-client.target
+Requires=dss-native-audit.socket
+After=dss-native-audit.socket apparmor.service
+ConditionSecurity=apparmor
+
+[Service]
+Type=exec
+Sockets=dss-native-audit.socket
+ExecStartPre=+/opt/dss/bin/dss-native-audit --load-profiles
+ExecStart=/opt/dss/bin/dss-native-audit
+# The system service starts as root. An explicit User= makes systemd 255 drop
+# CAP_SETUID while setting up seccomp, before the launcher can change identities.
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_SETUID CAP_SETGID CAP_KILL CAP_DAC_OVERRIDE
+Delegate=yes
+KillMode=control-group
+ProtectSystem=strict
+ProtectHome=read-only
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+PrivateNetwork=yes
+ReadWritePaths=/run/dss/native-tmp /run/dss/sessions /var/log/dss/native /var/log/dss/shell
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+TasksMax=24
+MemoryMax=256M
+TimeoutStopSec=8s

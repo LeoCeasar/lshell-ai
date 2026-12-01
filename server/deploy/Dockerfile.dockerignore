@@ -1,0 +1,12 @@
+**
+!shared/
+!shared/src/
+!shared/src/**
+!shared/pyproject.toml
+!server/
+!server/src/
+!server/src/**
+!server/pyproject.toml
+**/build
+**/__pycache__
+**/*.egg-info

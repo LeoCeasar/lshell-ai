@@ -19,6 +19,7 @@ import logging
 import grp
 import time
 import glob
+import stat
 import subprocess
 from logging.handlers import SysLogHandler
 
@@ -30,6 +31,21 @@ from lshell.config import schema
 from lshell import audit
 from lshell import containment
 from lshell.config import resolve
+
+
+class _AppendExistingFileHandler(logging.FileHandler):
+    """Append to a provisioned regular file without requiring create permission."""
+
+    def _open(self):
+        def opener(path, flags):
+            descriptor = os.open(path, (flags & ~os.O_CREAT) | os.O_NOFOLLOW | os.O_NONBLOCK)
+            if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+                os.close(descriptor)
+                raise OSError("lshell audit log must be a regular file")
+            return descriptor
+
+        return self._builtin_open(self.baseFilename, self.mode, encoding=self.encoding,
+                                  errors=self.errors, opener=opener)
 
 
 class CheckConfig:
@@ -272,6 +288,7 @@ class CheckConfig:
             logfilename = getuser()
 
         log_directory = self.conf["logpath"]
+        existing_only = self.conf.get("log_existing_only") == "1"
 
         if self.conf["loglevel"] > 0:
             try:
@@ -283,23 +300,25 @@ class CheckConfig:
                 else:
                     # if log file is writable add new log file handler
                     logfile = os.path.join(log_directory, logfilename + ".log")
-                    # create log file if it does not exist, and set permissions
-                    with open(logfile, "a", encoding="utf-8"):
-                        pass
-                    try:
-                        # Group-writable logs support shared operational access
-                        # when /var/log/lshell is managed with group ownership.
-                        os.chmod(logfile, 0o660)
-                    except OSError:
-                        pass
-                    # set logging handler
-                    self.logfile = logging.FileHandler(logfile)
+                    if existing_only:
+                        self.logfile = _AppendExistingFileHandler(logfile, encoding="utf-8")
+                    else:
+                        # Group-writable logs support shared operational access.
+                        with open(logfile, "a", encoding="utf-8"):
+                            pass
+                        try:
+                            os.chmod(logfile, 0o660)
+                        except OSError:
+                            pass
+                        self.logfile = logging.FileHandler(logfile)
                     self.logfile.setFormatter(formatter)
                     self.logfile.setLevel(self.levels[self.conf["loglevel"]])
                     logger.addHandler(self.logfile)
 
             except IOError:
-                pass
+                if existing_only:
+                    self.stderr.write("lshell: configured append-only log is unavailable\n")
+                    sys.exit(1)
 
         self.conf["logpath"] = logger
         self.log = logger
@@ -488,10 +507,11 @@ class CheckConfig:
             "max_sessions_per_user",
             "max_background_jobs",
             "command_timeout",
+            "direct_exec",
             "max_processes",
         ]:
             try:
-                if len(self.conf_raw[item]) == 0:
+                if len(self.conf_raw[item]) == 0 and item != "direct_exec":
                     self.conf[item] = ""
                 else:
                     self.conf[item] = self._parse_config_value(

@@ -1,0 +1,31 @@
+[Unit]
+Description=DSS Client privilege broker
+PartOf=dss-client.target
+Requires=dss-runtime.service
+After=dss-runtime.service
+
+[Service]
+Type=exec
+ExecStart=/opt/dss/bin/dss-broker
+User=root
+Group=root
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_KILL CAP_SYSLOG
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+PrivateDevices=yes
+PrivateTmp=yes
+ReadWritePaths=/etc/dss /run/dss /var/lib/dss /var/log/dss/broker
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+TasksMax=64
+MemoryMax=512M
+CPUQuota=100%
+Restart=on-failure
+RestartSec=1s
+TimeoutStopSec=40s

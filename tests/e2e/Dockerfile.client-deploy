@@ -1,0 +1,16 @@
+ARG DSS_CLIENT_TEST_BASE=lshell-dss-p0-ssh:latest
+FROM $DSS_CLIENT_TEST_BASE
+
+COPY client/configs /src/client/configs
+COPY client/pyproject.toml /src/client/pyproject.toml
+COPY client/security /src/client/security
+COPY client/src /src/client/src
+COPY shared/pyproject.toml /src/shared/pyproject.toml
+COPY shared/src /src/shared/src
+
+RUN python3 -m pip wheel --disable-pip-version-check --no-cache-dir --no-build-isolation \
+        --wheel-dir /wheelhouse /src /src/client /src/shared \
+    && cd /wheelhouse \
+    && sha256sum -- *.whl > SHA256SUMS
+
+COPY client/deploy /src/client/deploy

@@ -1,0 +1,4 @@
+-a always,exit -F arch=b64 -S connect -F uid=@UID@ -F exit=-EACCES -k dss_ipc_denied
+-a always,exit -F arch=b64 -S connect -F uid=@UID@ -F exit=-EPERM -k dss_ipc_denied
+-a always,exit -F arch=b32 -S connect -F uid=@UID@ -F exit=-EACCES -k dss_ipc_denied
+-a always,exit -F arch=b32 -S connect -F uid=@UID@ -F exit=-EPERM -k dss_ipc_denied

@@ -35,7 +35,7 @@ class ExecutionResult(NamedTuple):
 def build_decisions(command_line, policy):
     """parse(line) -> normalize(AST) decisions bundle."""
     parsed = engine_parser.parse(command_line)
-    canonical = normalizer.normalize(parsed)
+    canonical = normalizer.normalize(parsed, literal_words=policy.get("direct_exec") == 1)
     return EngineDecisions(ast=canonical, policy=policy)
 
 
@@ -164,11 +164,32 @@ def _trusted_protocol_precheck(sequence, shell_context):
     return None
 
 
+def _execute_direct(ast, shell_context, trusted_protocol, ssh):
+    if trusted_protocol:
+        return ExecutionResult(_unknown_syntax_retcode(shell_context, ast.line), "unknown syntax")
+    decision = authorizer.authorize(ast, shell_context.conf, ssh=ssh, check_current_dir=True)
+    if not decision.allowed:
+        return ExecutionResult(_deny_with_reason(shell_context, ast.line, decision),
+                               reasons.to_audit_reason(decision.reason))
+    command = ast.commands[0]
+    audit.log_command_event(shell_context.conf, ast.line, allowed=True, reason="allowed by command and path policy")
+    if command.executable in authorizer.DIRECT_BUILTINS:
+        retcode, shell_context.conf = utils.handle_builtin_command(
+            ast.line, command.executable, command.argument, shell_context,
+        )
+    else:
+        retcode = utils.exec_cmd(ast.line, argv=command.tokens, conf=shell_context.conf, log=shell_context.log)
+    return ExecutionResult(retcode, "command execution complete")
+
+
 def execute(decisions, runtime):
     """execute(decisions, runtime) -> retcode + audit."""
     shell_context = runtime["shell_context"]
     trusted_protocol = bool(runtime.get("trusted_protocol"))
     command_line = decisions.ast.line
+
+    if shell_context.conf.get("direct_exec") == 1:
+        return _execute_direct(decisions.ast, shell_context, trusted_protocol, bool(runtime.get("ssh")))
 
     if decisions.ast.parse_error:
         retcode = _unknown_syntax_retcode(shell_context, command_line)
@@ -427,7 +448,7 @@ def execute(decisions, runtime):
     return ExecutionResult(retcode=retcode, audit_reason="command execution complete")
 
 
-def execute_for_shell(command_line, shell_context, trusted_protocol=False):
+def execute_for_shell(command_line, shell_context, trusted_protocol=False, *, ssh=False):
     """Convenience runtime entrypoint for utils.cmd_parse_execute v2 path."""
     decisions = build_decisions(command_line, shell_context.conf)
     result = execute(
@@ -435,6 +456,7 @@ def execute_for_shell(command_line, shell_context, trusted_protocol=False):
         {
             "shell_context": shell_context,
             "trusted_protocol": trusted_protocol,
+            "ssh": ssh,
         },
     )
     return result.retcode

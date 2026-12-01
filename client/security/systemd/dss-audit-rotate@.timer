@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily UTC DSS execution log retention (%i)
+PartOf=dss-client.target
+
+[Timer]
+OnCalendar=*-*-* 00:15:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target

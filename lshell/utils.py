@@ -572,7 +572,7 @@ def handle_builtin_command(full_command, executable, argument, shell_context):
     return retcode, conf
 
 
-def cmd_parse_execute(command_line, shell_context=None, trusted_protocol=False):
+def cmd_parse_execute(command_line, shell_context=None, trusted_protocol=False, *, ssh=False):
     """Parse and execute a shell command line.
 
     trusted_protocol is only for protocol commands (scp/sftp-server)
@@ -582,11 +582,12 @@ def cmd_parse_execute(command_line, shell_context=None, trusted_protocol=False):
         command_line,
         shell_context=shell_context,
         trusted_protocol=trusted_protocol,
+        ssh=ssh,
     )
 
 
-def exec_cmd(cmd, background=False, extra_env=None, conf=None, log=None):
-    """Execute a command exactly as entered, with support for backgrounding via Ctrl+Z."""
+def exec_cmd(cmd, background=False, extra_env=None, conf=None, log=None, *, argv=None):
+    """Execute a command with resource limits and support for backgrounding via Ctrl+Z."""
     proc = None
     detached_session = True
     exec_env = dict(os.environ)
@@ -683,22 +684,24 @@ def exec_cmd(cmd, background=False, extra_env=None, conf=None, log=None):
         # Register SIGTSTP (Ctrl+Z) and SIGCONT (resume) signal handlers
         signal.signal(signal.SIGTSTP, handle_sigtstp)
         signal.signal(signal.SIGCONT, handle_sigcont)
-        try:
-            split_cmd = shlex.split(cmd, posix=True)
-        except ValueError:
-            split_cmd = []
-        if split_cmd and split_cmd[0] in ("sudo", "su"):
-            cmd_args = split_cmd
-            if not background:
-                detached_session = False
-        else:
-            shell_path = _resolve_trusted_shell()
-            if not shell_path:
-                sys.stderr.write(
-                    "Command execution failed: trusted system shell interpreter not found.\n"
-                )
-                return 127
-            cmd_args = [shell_path, "-c", cmd]
+        cmd_args = argv
+        if cmd_args is None:
+            try:
+                split_cmd = shlex.split(cmd, posix=True)
+            except ValueError:
+                split_cmd = []
+            if split_cmd and split_cmd[0] in ("sudo", "su"):
+                cmd_args = split_cmd
+                if not background:
+                    detached_session = False
+            else:
+                shell_path = _resolve_trusted_shell()
+                if not shell_path:
+                    sys.stderr.write(
+                        "Command execution failed: trusted system shell interpreter not found.\n"
+                    )
+                    return 127
+                cmd_args = [shell_path, "-c", cmd]
         preexec_fn = None
         needs_resource_limits = runtime_limits.max_processes > 0
         if os.name == "posix" and (detached_session or needs_resource_limits):

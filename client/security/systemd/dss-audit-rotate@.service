@@ -1,0 +1,13 @@
+[Unit]
+Description=DSS execution log retention (%i)
+PartOf=dss-client.target
+Requires=dss-runtime.service
+After=dss-runtime.service
+
+[Service]
+Type=oneshot
+User=%i
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/log/dss
+ExecStart=/opt/dss/bin/dss-audit-rotate

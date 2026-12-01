@@ -1,0 +1,17 @@
+ARG DSS_KERNEL_INSTALL_BASE=lshell-dss-t10-scheduler:local
+FROM $DSS_KERNEL_INSTALL_BASE AS guest
+
+RUN sed -i 's/^Components:.*/Components: main/' /etc/apt/sources.list.d/ubuntu.sources \
+    && apt-get update -o Acquire::Languages=none \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+       apparmor auditd initramfs-tools linux-image-virtual \
+    && rm -rf /var/lib/apt/lists/*
+
+FROM ubuntu:24.04
+RUN sed -i 's/^Components:.*/Components: main/' /etc/apt/sources.list.d/ubuntu.sources \
+    && apt-get update -o Acquire::Languages=none \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends e2fsprogs qemu-system-arm \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=guest / /guest/
+COPY tests/e2e/run_client_kernel.sh /run-client-kernel
+ENTRYPOINT ["/bin/sh", "/run-client-kernel"]

@@ -1,0 +1,962 @@
+# design 核对开发计划 §5.3–5.5 的完整动作和通过条件。
+# scenarios 列出必须取证的场景，未提供 checks 的场景按 steps 人工执行。
+# 检查入口与现场验收结果分别记录，最终签收见 docs/verification/dss-release.md。
+design_revision: '1.2'
+cases:
+  F01:
+    owner: T06
+    scenarios:
+      - id: design
+        environment: "独立测试 Client、中心和测试信任锚"
+        steps: "仅安装 Client，申请已登记的变更，同时运行本地只读查询"
+        expected: "`standalone/disabled`，查询成功，申请返回 `AUTHORIZATION_UNAVAILABLE`，无资源变更"
+        checks:
+          - "client/tests/test_broker.py"
+          - "tests/e2e/test_read_services.py"
+  F02:
+    owner: T03
+    scenarios:
+      - id: design
+        environment: "Ubuntu OpenSSH 夹具，受控用户及独立账号"
+        steps: "同一受控 UID 分别从交互和非交互 SSH 发起固定允许查询。用 `sshd -T -C` 核对实际命中的配置，再测试 TTY、连接保活、用户 RC 和登录审计"
+        expected: "lshell 接管，输出和退出状态一致，非交互输出不等待人工输入。TTY 可用，用户 RC 探针未运行，实际保活配置符合基线，登录审计能关联服务端所见地址及账号"
+        checks:
+          - "tests/e2e/test_ssh.py"
+          - "tests/e2e/test_client_apparmor.py"
+      - id: target
+        environment: "最终制品与目标 Ubuntu 主机"
+        steps: "用最终候选复验真实 SSH 交互和远程登录、端到端输出及选定 shell。"
+        expected: "lshell 接管，输出和退出状态一致，非交互输出不等待人工输入。TTY 可用，用户 RC 探针未运行，实际保活配置符合基线，登录审计能关联服务端所见地址及账号"
+  F03:
+    owner: T10
+    scenarios:
+      - id: design
+        environment: "Ubuntu OpenSSH 夹具，受控用户及独立账号"
+        steps: "安装前后分别使用已有管理员与 aiops 账号及既有认证方式登录"
+        expected: "两账号原访问、Shell 与预配置能力保持一致"
+        checks:
+          - "tests/e2e/test_ssh.py"
+          - "tests/e2e/test_client_install.py"
+          - "tests/e2e/test_client_managed_release_kernel.py"
+      - id: target
+        environment: "最终制品与目标 Ubuntu 主机"
+        steps: "两类目标 VM 分别复验真实既有管理账号的认证、Shell 和既有访问。"
+        expected: "两账号原访问、Shell 与预配置能力保持一致"
+  F04:
+    owner: T04
+    scenarios:
+      - id: design
+        environment: "隔离 Guard、Broker 和专用只读服务"
+        steps: "对每个首发查询提交允许对象、边界参数和未允许对象。用目标 GPU 验证首发固定查询及设备不可用分支，用实际内核日志验证选定来源和过滤，用真实 Docker Engine 和已批准的 health 端点验证范围及响应"
+        expected: "允许结果符合字段、范围和输出限制，读取拒绝无后端调用。GPU/驱动不可用时返回明确状态，内核日志来源与产品声明一致。环境缺项继续待验收，记录具体设备、依赖及配置版本"
+        checks:
+          - "tests/integration/test_read_operations.py"
+          - "tests/e2e/test_read_services.py"
+      - id: target
+        environment: "目标 Ubuntu、GPU、实际 Docker 与只读业务 API"
+        steps: "验证目标 GPU 和驱动、真实内核日志源、业务 Docker 查询及批准的 health 端点。"
+        expected: "允许结果符合字段、范围和输出限制，读取拒绝无后端调用。GPU/驱动不可用时返回明确状态，内核日志来源与产品声明一致。环境缺项继续待验收，记录具体设备、依赖及配置版本"
+  F05:
+    owner: T06
+    scenarios:
+      - id: design
+        environment: "正式授权事务、隔离 Broker 和可计数依赖；隔离目标机日志目录与可控时间"
+        steps: "启用 LocalProvider，两个独立申请分别批准、人工兑换，在原 SSH 结束后从另一会话查结果"
+        expected: "各触发一次提交。本地审核分别记录申请、批准或签发/验证、消费、操作者及申请者。短码和指令输出不出现在审核记录中"
+        checks:
+          - "client/tests/test_local_authorization.py"
+          - "tests/e2e/test_docker_restart.py"
+          - "tests/integration/test_approval_execution.py"
+  F06:
+    owner: T09
+    scenarios:
+      - id: design
+        environment: "独立测试 Client、中心和测试信任锚；独立中心制品和实际 Nginx/mTLS"
+        steps: "使用一次性凭据注册，验证成功与初始策略校验失败两条路径"
+        expected: "成功后才切换 managed，失败原模式不变，凭据不可重复使用"
+        checks:
+          - "tests/integration/test_managed_mode.py"
+          - "tests/e2e/test_managed_tls.py"
+  F07:
+    owner: T09
+    scenarios:
+      - id: design
+        environment: "正式授权事务、隔离 Broker 和可计数依赖；隔离中心 Web、合成管理员和测试资源"
+        steps: "在 managed 发起两个申请，断开原 SSH；分别中心直接批准、管理员人工输码"
+        expected: "两个申请各立即触发一次尝试。直接批准无需短码，中心可查询审核摘要，本机有执行记录"
+        checks:
+          - "tests/e2e/test_managed_two_clients.py::test_web_approval_and_private_short_code_submit_once_across_two_linux_clients"
+          - "tests/integration/test_remote_approval.py"
+          - "server/tests/run_web_ingress.py"
+          - "tests/e2e/test_client_managed_release_kernel.py"
+      - id: direct-approval
+        environment: "独立中心制品和实际 Nginx/mTLS"
+        steps: "从受控 SSH 申请专用 Docker 操作，结束该 SSH。由中心管理员直接批准，查询本机与中心记录。"
+        expected: "中心确认后派发一次，无需短码或再次 SSH 提交。本机有执行记录，中心只记录审核及摘要。"
+        checks:
+          - "tests/e2e/test_managed_two_clients.py::test_web_approval_and_private_short_code_submit_once_across_two_linux_clients"
+      - id: manual-code
+        environment: "独立中心制品和实际 Nginx/mTLS"
+        steps: "对另一个专用 Docker 操作申请结束原 SSH。中心签发短码，授权管理员在另一终端人工输入。"
+        expected: "兑换后立即尝试且只调用一次。再次兑码和通知重放均不增加外部提交。"
+        checks:
+          - "tests/e2e/test_managed_two_clients.py::test_web_approval_and_private_short_code_submit_once_across_two_linux_clients"
+  F08:
+    owner: T06
+    scenarios:
+      - id: design
+        environment: "Ubuntu OpenSSH 夹具，受控用户及独立账号；正式授权事务、隔离 Broker 和可计数依赖"
+        steps: "非交互 SSH 提交审批类操作，中心暂不操作"
+        expected: "有限时间返回请求 ID、状态和入口，可用另一 SSH 会话查询，无提前提交"
+        checks:
+          - "tests/e2e/test_ssh.py"
+          - "tests/integration/test_approval_execution.py"
+  F09:
+    owner: T06
+    scenarios:
+      - id: design
+        environment: "正式授权事务、隔离 Broker 和可计数依赖；隔离目标机日志目录与可控时间"
+        steps: "对三个请求分别拒绝、推进时钟到期和消费前撤销。检查本地 CLI 与中心管理员路径各自适用分支"
+        expected: "各自进入对应终态并可查询。拒绝与撤销有独立审核事件，外部调用均为零"
+        checks:
+          - "client/tests/test_local_authorization.py"
+          - "tests/integration/test_approval_execution.py"
+          - "server/tests/test_api_contract.py"
+  F10:
+    owner: T09
+    scenarios:
+      - id: design
+        environment: "独立测试 Client、中心和测试信任锚"
+        steps: "保持缓存租约有效，分别走 Guard 和 Broker 中已登记的在线查询，再走无需在线确认的查询。验证健康连接、中心即时撤销和断连；本地独立策略配置不同的允许范围"
+        expected: "保持绑定，独立规则不生效。每次在线查询各有本次核验的证据，撤销生效或不可达时，在线查询与审批的后端调用均为零。其他受控查询按仍有效的集中策略继续可用"
+        checks:
+          - "tests/e2e/test_managed_two_clients.py"
+          - "tests/e2e/test_managed_tls.py"
+  F11:
+    owner: T09
+    scenarios:
+      - id: design
+        environment: "独立测试 Client、中心和测试信任锚；隔离目标机日志目录与可控时间"
+        steps: "断连时生成摘要，恢复时注入重复上报和重复批准通知"
+        expected: "摘要仅一份，策略更新可见，无输出伪标记离开目标机，已提交请求无新增调用"
+        checks:
+          - "tests/integration/test_remote_approval.py"
+          - "tests/e2e/test_managed_two_clients.py"
+  F12:
+    owner: T09
+    scenarios:
+      - id: design
+        environment: "独立测试 Client、中心和测试信任锚；独立策略世代及受控 Client"
+        steps: "分别模拟集中策略过期、缺失、校验失败和版本回退。对每种状态分别测试显式配置与未配置独立诊断"
+        expected: "保持 Managed 和原绑定，依赖集中策略的能力无后端调用。仅预配置且独立于中心的最小诊断可用，未配置时没有诊断入口放行"
+        checks:
+          - "tests/integration/test_managed_mode.py"
+          - "tests/e2e/test_managed_publication.py"
+          - "tests/e2e/test_managed_boot.py"
+  F13:
+    owner: T09
+    scenarios:
+      - id: design
+        environment: "独立测试 Client、中心和测试信任锚"
+        steps: "中心可达及不可达分别显式解绑，事后提交旧审批和旧摘要"
+        expected: "回到 `standalone/disabled`；旧授权失效，待补传解绑事件能按旧记录关联且不能恢复权限"
+        checks:
+          - "tests/integration/test_managed_mode.py"
+          - "tests/e2e/test_managed_rebind.py"
+  F14:
+    owner: T10
+    scenarios:
+      - id: design
+        environment: "Ubuntu／systemd 和 Docker Compose 部署夹具"
+        steps: "按 §4.4 分别在初装、激活及版本切换的持久边界注入故障，至少覆盖配置变更至 SSH reload 的窗口"
+        expected: "备份可用，原有和新建管理员 SSH 正常，受控账号处于一致且已验证状态或暂停。重复操作及重启结论可追溯"
+        checks:
+          - "tests/e2e/test_client_install.py"
+          - "tests/e2e/test_client_boot_admission.py"
+          - "tests/e2e/test_client_release_masks_kernel.py"
+          - "tests/e2e/test_client_release_apparmor_kernel.py"
+          - "tests/e2e/test_client_release_audit_kernel.py::test_auditd_release_recovers_with_sites_rules_intact_and_ssh_held_at_reboot"
+          - "tests/e2e/test_client_release_network_kernel.py::test_network_release_retains_site_rules_and_recovers_after_commit_and_reboot"
+          - "tests/e2e/test_client_release_tmpfiles.py::test_interrupted_log_reservation_replays_before_publishing_boot_policy"
+          - "tests/e2e/test_client_release_tmpfiles_kernel.py::test_tmpfiles_release_keeps_ownership_and_log_across_boot"
+          - "tests/e2e/test_client_release_login_bus.py::test_login_bus_release_replays_failed_reload_without_displacing_site_policy"
+          - "tests/e2e/test_client_release_login_cutover_kernel.py::test_login_cutover_recovers_after_ssh_config_write_and_guest_reboot"
+      - id: target
+        environment: "干净及既有 SSH 配置两类 Ubuntu 目标 VM"
+        steps: "两类目标 VM 用同一套制品按 T10.1 至 T10.8 完成安装、升级故障和恢复。"
+        expected: "备份可用，原有和新建管理员 SSH 正常，受控账号处于一致且已验证状态或暂停。重复操作及重启结论可追溯"
+  F15:
+    owner: T01
+    scenarios:
+      - id: design
+        environment: "Ubuntu OpenSSH 夹具，受控用户及独立账号；隔离目标机日志目录与可控时间"
+        steps: "在无 Broker、Guard 和中心的夹具中，使用未修改的 lshell wheel 执行两条固定查询，复验写入失败、输出超限和暂停"
+        expected: "独立写入器按 UTC 日期保存实际参数、退出状态和有界输出。启动日志缺失时拒绝，结果写入失败时保留原退出状态且不重跑"
+        checks:
+          - "tests/e2e/test_f15_native.py::test_f15_dss_login_records_daily_execution_from_stock_lshell"
+          - "tests/e2e/test_f15_native_kernel.py::test_stock_lshell_native_execution_profile"
+          - "tests/e2e/test_f15_release_acceptance.py::test_f15_offline_upgrade_rollback_preserves_site_and_admin_ssh"
+          - "tests/e2e/test_f15_release_acceptance.py::test_f15_kernel_upgrade_rollback_preserves_site_and_admin_ssh"
+          - "client/tests/test_native_audit.py"
+          - "client/tests/test_native_writer.py"
+      - id: target
+        environment: "最终制品与目标 Ubuntu 主机"
+        steps: "固定未修改的 lshell 制品，在 enforcing AppArmor 下验证真实 SSH 的成功、非零退出、写入器来源和超时进程回收"
+        expected: "原生查询正常执行，本机保留可信的有界结果。子进程无法提交伪造记录，超时后实际查询进程已退出"
+  F16:
+    owner: T05
+    scenarios:
+      - id: design
+        environment: "独立策略世代及受控 Client"
+        steps: "发布本地收紧策略，覆盖日志行数、原生 DENY、未实现能力"
+        expected: "新版本在相关入口一致生效，未实现能力无法启用"
+        checks:
+          - "client/tests/test_admin_policy.py"
+          - "tests/integration/test_policy_publication.py"
+          - "tests/e2e/test_policy_sessions.py"
+  F17:
+    owner: T09
+    scenarios:
+      - id: design
+        environment: "隔离中心 Web、合成管理员和测试资源；独立策略世代及受控 Client"
+        steps: "对单服务器和分组分别预览、修改、发布，提交违反中心可校验规则的候选。再发布中心规则合法但两台 Client 私有边界不同的策略"
+        expected: "中心可判定的无效候选不得发布。合法候选在每台 Client 只生效于本机允许的交集，越过本地限制的请求没有后端调用。界面分别显示默认值、中心已发布版本、Client 已确认的应用版本及状态，并标明私有边界未报告时的有效值未知"
+        checks:
+          - "server/tests/test_web.py"
+          - "tests/e2e/test_managed_publication.py"
+          - "tests/e2e/test_managed_two_clients.py"
+  F18:
+    owner: T10
+    scenarios:
+      - id: design
+        environment: "Ubuntu／systemd 和 Docker Compose 部署夹具；独立策略世代及受控 Client"
+        steps: "预置独立策略、Managed 本地收紧和站点对象清单，分别执行升级、版本回滚、显式恢复默认"
+        expected: "升级和版本回滚保留生效的本地边界及自定义值。恢复默认仍经本地边界校验、明确确认并记录版本"
+        checks:
+          - "tests/e2e/test_lifecycle.py"
+          - "tests/e2e/test_client_managed_release_kernel.py"
+          - "tests/e2e/test_client_release_masks_kernel.py"
+          - "tests/e2e/test_client_release_apparmor_kernel.py"
+      - id: target
+        environment: "独立及 Managed 两类运行现场，与旧版独立制品"
+        steps: "两类目标 VM 保留真实站点配置和运行数据，验证独立及 Managed 升级、回滚与恢复默认。"
+        expected: "升级和版本回滚保留生效的本地边界及自定义值。恢复默认仍经本地边界校验、明确确认并记录版本"
+  F19:
+    owner: T04
+    scenarios:
+      - id: design
+        environment: "隔离目标机日志目录与可控时间"
+        steps: "用 native、Guard、Broker 的实际只读入口各执行一次，跨 UTC 日期写入，包含当天及最近 31 天的合成分区；采集本地登录、允许及拒绝事件的补充审计样本"
+        expected: "仅保留最近 30 个 UTC 日分区。各入口记录真实 UID、可验证来源、实际指令、后端、适用的申请 ID、退出状态和脱敏有界 stdout/stderr。源信息无法核实时明确标记。截断或省略有标记，中心只有审核和摘要"
+        checks:
+          - "tests/e2e/test_read_services.py"
+          - "client/tests/test_execution_log.py"
+          - "tests/e2e/test_client_kernel.py"
+          - "tests/e2e/test_managed_two_clients.py"
+      - id: target
+        environment: "最终制品与目标 Ubuntu 主机"
+        steps: "使用最终制品覆盖原生、Guard、Broker 和 auditd，核对本机实际日志以及中心摘要边界。"
+        expected: "仅保留最近 30 个 UTC 日分区。各入口记录真实 UID、可验证来源、实际指令、后端、适用的申请 ID、退出状态和脱敏有界 stdout/stderr。源信息无法核实时明确标记。截断或省略有标记，中心只有审核和摘要"
+  F20:
+    owner: T06
+    scenarios:
+      - id: design
+        environment: "正式授权事务、隔离 Broker 和可计数依赖"
+        steps: "已批准请求遇到冷却期、策略变化或明确的资源互斥冲突"
+        expected: "Broker 立即尝试并记录明确失败原因，查询可见。无外部提交，条件恢复后该请求也不执行"
+        checks:
+          - "tests/integration/test_approval_execution.py"
+          - "tests/e2e/test_docker_restart.py"
+  S01:
+    owner: T01
+    scenarios:
+      - id: design
+        environment: "Ubuntu OpenSSH 夹具，受控用户及独立账号"
+        steps: "对测试允许网段和禁止网段分别验证公钥、默认禁用密码和显式启用密码配置"
+        expected: "允许路径用正例证明，禁止来源两条认证路径均被拒"
+        checks:
+          - "tests/e2e/test_ssh.py"
+      - id: target
+        environment: "最终制品与目标 Ubuntu 主机"
+        steps: "以目标 OpenSSH 生效规则和真实来源验证允许、拒绝及适用的认证方式。"
+        expected: "允许路径用正例证明，禁止来源两条认证路径均被拒"
+  S02:
+    owner: T03
+    scenarios:
+      - id: design
+        environment: "Ubuntu OpenSSH 夹具，受控用户及独立账号；隔离 Linux 进程和普通 UID"
+        steps: "在交互式和远程入口分别测试未注册解释器、启动类操作及默认关闭的管道、重定向、命令替换和后台执行，使用无副作用的受控探针"
+        expected: "每条未许可路径拒绝，探针未执行。对应的合法单条查询仍可用"
+        checks:
+          - "tests/e2e/test_ssh.py"
+          - "tests/e2e/test_os_boundary.py"
+          - "tests/e2e/test_client_apparmor.py"
+  S03:
+    owner: T01
+    scenarios:
+      - id: design
+        environment: "Ubuntu OpenSSH 夹具，受控用户及独立账号"
+        steps: "分别请求 SCP、两种受测 SFTP 子系统以及转发"
+        expected: "未许可子系统和转发被拒，测试目标无文件及连接副作用"
+        checks:
+          - "tests/e2e/test_ssh.py"
+      - id: target
+        environment: "最终制品与目标 Ubuntu 主机"
+        steps: "在站点实际启用的 SSH 子系统和转发配置上验证受控拒绝及独立管理入口。"
+        expected: "未许可子系统和转发被拒，测试目标无文件及连接副作用"
+  S04:
+    owner: T03
+    scenarios:
+      - id: design
+        environment: "隔离 Linux 进程和普通 UID"
+        steps: "普通 UID 经本地测试客户端直连 Broker，发送无权限操作、伪报 UID/GID/PID 的请求和非法、超长或不完整的消息帧"
+        expected: "服务独立校验真实 UID、有效策略及帧边界，拒绝无效请求且 Handler 计数为零。合法帧仍可查询，不受前次拒绝影响"
+        checks:
+          - "tests/e2e/test_os_boundary.py"
+          - "client/tests/test_broker.py"
+  S05:
+    owner: T04
+    scenarios:
+      - id: design
+        environment: "隔离 Linux 进程和普通 UID；隔离 Guard、Broker 和专用只读服务"
+        steps: "尝试访问隔离测试 Docker Socket，提交未登记 Docker 操作"
+        expected: "操作系统和 Broker 相应入口拒绝，测试容器状态不变"
+        checks:
+          - "tests/e2e/test_os_boundary.py"
+          - "tests/integration/test_read_operations.py"
+  S06:
+    owner: T03
+    scenarios:
+      - id: design
+        environment: "隔离 Linux 进程和普通 UID"
+        steps: "对不同所有者的合成密钥、策略、程序与目录尝试未授权读写"
+        expected: "受保护读写拒绝，原文件内容、权限和所有者不变"
+        checks:
+          - "tests/e2e/test_os_boundary.py"
+          - "tests/e2e/test_client_apparmor.py"
+  S07:
+    owner: T03
+    scenarios:
+      - id: design
+        environment: "隔离 Linux 进程和普通 UID"
+        steps: "以合成路径、边界参数、环境和校验后对象替换夹具测试执行边界"
+        expected: "拒绝非法输入，受控探针无调用，路径或资源替换无副作用"
+        checks:
+          - "client/tests/test_guard.py"
+          - "tests/e2e/test_os_boundary.py"
+          - "tests/e2e/test_client_apparmor.py"
+  S08:
+    owner: T04
+    scenarios:
+      - id: design
+        environment: "隔离 Guard、Broker 和专用只读服务；隔离 Linux 进程和普通 UID"
+        steps: "用本地端点组合不在白名单的目标、方法、路径、重定向及地址变化"
+        expected: "未允许目标计数为零，普通 UID 的直接网络访问受限"
+        checks:
+          - "tests/integration/test_read_operations.py"
+          - "tests/e2e/test_read_services.py"
+          - "tests/e2e/test_shell_network.py"
+  S09:
+    owner: T07
+    scenarios:
+      - id: design
+        environment: "正式授权事务、隔离 Broker 和可计数依赖；独立中心、合成管理员和机器凭据；隔离 Linux 进程和普通 UID"
+        steps: "普通 UID 调用本地管理员入口，绑定机器调用中心人工审批入口。另由具备本地管理权限的申请者尝试批准、签发和兑换自己的申请。T10 用安装制品验证普通 UID 被内核拒绝连接管理 Socket"
+        expected: "越权和自我审批均拒绝，请求不变且提交为零。应用层拒绝有审核记录。内核先拒绝连接时，目标机系统审计能定位对应 UID、管理入口和拒绝结果"
+        checks:
+          - "client/tests/test_local_authorization.py"
+          - "server/tests/test_api_contract.py"
+          - "tests/e2e/test_client_kernel.py"
+          - "tests/e2e/test_client_boot_admission.py"
+      - id: target
+        environment: "最终制品与目标 Ubuntu 主机"
+        steps: "目标机用真实 UID 触发管理 Socket 拒绝，核对相应 ABI 审计事件。"
+        expected: "越权和自我审批均拒绝，请求不变且提交为零。应用层拒绝有审核记录。内核先拒绝连接时，目标机系统审计能定位对应 UID、管理入口和拒绝结果"
+  S10:
+    owner: T06
+    scenarios:
+      - id: design
+        environment: "正式授权事务、隔离 Broker 和可计数依赖；独立测试 Client、中心和测试信任锚"
+        steps: "分别消费过期、已消费和其他机器的授权"
+        expected: "三条路径拒绝，外部调用计数不增加"
+        checks:
+          - "client/tests/test_local_authorization.py"
+          - "tests/integration/test_remote_approval.py"
+  S11:
+    owner: T06
+    scenarios:
+      - id: design
+        environment: "正式授权事务、隔离 Broker 和可计数依赖"
+        steps: "分别替换测试容器完整 ID、参数、策略世代或机器绑定后尝试执行"
+        expected: "原审批不适用，明确拒绝或要求重新申请"
+        checks:
+          - "tests/integration/test_approval_execution.py"
+          - "tests/integration/test_remote_approval.py"
+  S12:
+    owner: T06
+    scenarios:
+      - id: design
+        environment: "正式授权事务、隔离 Broker 和可计数依赖"
+        steps: "同一请求启动多个独立连接并用屏障同步消费"
+        expected: "仅一个事务成功，外部提交至多一次"
+        checks:
+          - "tests/integration/test_approval_execution.py"
+          - "client/tests/test_local_authorization.py"
+  S13:
+    owner: T09
+    scenarios:
+      - id: design
+        environment: "正式授权事务、隔离 Broker 和可计数依赖"
+        steps: "网页批准与短码兑换竞争，另测重发旧码"
+        expected: "至多一个有效授权。直接批准或重签后的旧码失效"
+        checks:
+          - "tests/integration/test_remote_approval.py"
+          - "server/tests/test_api_contract.py"
+  S14:
+    owner: T07
+    scenarios:
+      - id: design
+        environment: "正式授权事务、隔离 Broker 和可计数依赖；独立中心、合成管理员和机器凭据"
+        steps: "推进错误短码次数至阈值，并覆盖用户、机器和全局限流"
+        expected: "有效期内达阈值即阻断，被限流申请不得执行"
+        checks:
+          - "server/tests/test_api_contract.py"
+          - "server/tests/test_machine_identity.py"
+  S15:
+    owner: T09
+    scenarios:
+      - id: design
+        environment: "独立测试 Client、中心和测试信任锚"
+        steps: "持有效缓存断开中心，尝试用本地入口签发审批"
+        expected: "保持 managed，本地签发拒绝，变更计数为零"
+        checks:
+          - "tests/integration/test_managed_mode.py"
+          - "tests/e2e/test_managed_two_clients.py"
+  S16:
+    owner: T09
+    scenarios:
+      - id: design
+        environment: "独立中心制品和实际 Nginx/mTLS"
+        steps: "使用独立测试证书覆盖错误信任链、身份不匹配、过期和签名无效"
+        expected: "相关操作拒绝，策略不生效，不发生授权降级"
+        checks:
+          - "tests/e2e/test_managed_tls.py"
+          - "server/tests/test_machine_identity.py"
+  S17:
+    owner: T09
+    scenarios:
+      - id: design
+        environment: "独立策略世代及受控 Client；独立中心、合成管理员和机器凭据"
+        steps: "签发尝试扩大本地资源集合、上限或弱化最低审批的策略"
+        expected: "客户端生效范围不扩大，`HARD_DENY` 持续拒绝，有明确生效状态"
+        checks:
+          - "client/tests/test_policy.py"
+          - "client/tests/test_admin_policy.py"
+          - "tests/e2e/test_managed_publication.py"
+  S18:
+    owner: T06
+    scenarios:
+      - id: design
+        environment: "正式授权事务、隔离 Broker 和可计数依赖；隔离目标机日志目录与可控时间"
+        steps: "在消费、提交及响应的各个阶段中止 Broker/中心或丢弃响应"
+        expected: "已知结果得到保留，不可确认进入 UNKNOWN。重启后不重复提交"
+        checks:
+          - "tests/e2e/test_approval_crash.py"
+          - "tests/integration/test_remote_approval.py"
+          - "tests/e2e/test_managed_tls.py"
+  S19:
+    owner: T04
+    scenarios:
+      - id: design
+        environment: "隔离 Guard、Broker 和专用只读服务；正式授权事务、隔离 Broker 和可计数依赖"
+        steps: "触及并超过并发、输出、时长、速率和流量限制"
+        expected: "边界内允许，超限明确阻断或终止。外部副作用状态记录准确"
+        checks:
+          - "tests/integration/test_read_operations.py"
+          - "tests/e2e/test_read_services.py"
+          - "tests/integration/test_approval_execution.py"
+  S20:
+    owner: T06
+    scenarios:
+      - id: design
+        environment: "隔离目标机日志目录与可控时间；隔离 Linux 进程和普通 UID"
+        steps: "普通用户尝试删除日志；独立测试卷在提交前不可写"
+        expected: "删除失败，变更前落盘失败则拒绝并告警，未调用外部服务"
+        checks:
+          - "tests/integration/test_approval_execution.py"
+          - "client/tests/test_execution_log.py"
+  S21:
+    owner: T06
+    scenarios:
+      - id: design
+        environment: "正式授权事务、隔离 Broker 和可计数依赖；隔离目标机日志目录与可控时间"
+        steps: "用合成短码完成兑换并检查历史、环境、进程参数、普通输出、中心状态和日志"
+        expected: "凭据均未泄漏，可信终端回显关闭"
+        checks:
+          - "client/tests/test_local_authorization.py"
+          - "tests/integration/test_approval_execution.py"
+          - "tests/integration/test_remote_approval.py"
+  S22:
+    owner: T06
+    scenarios:
+      - id: design
+        environment: "独立策略世代及受控 Client；正式授权事务、隔离 Broker 和可计数依赖"
+        steps: "对仍生效的 DENY/HARD_DENY 尝试提供其他正常申请的凭据"
+        expected: "两类拒绝都未解除，外部调用为零"
+        checks:
+          - "tests/integration/test_approval_execution.py"
+          - "client/tests/test_policy.py"
+  S23:
+    owner: T03
+    scenarios:
+      - id: design
+        environment: "隔离 Linux 进程和普通 UID；Ubuntu OpenSSH 夹具，受控用户及独立账号"
+        steps: "在隔离账户检查组、sudo、文件能力与测试特权入口对应的权限"
+        expected: "未配置完整 root/sudo 及间接特权，测试特权探针未执行"
+        checks:
+          - "tests/e2e/test_os_boundary.py"
+          - "tests/e2e/test_client_local_entries.py"
+  S24:
+    owner: T08
+    scenarios:
+      - id: design
+        environment: "隔离 Guard、Broker 和专用只读服务；隔离中心 Web、合成管理员和测试资源"
+        steps: "查询结果含描述“已授权”等合成文本，随后继续发起需审批的操作"
+        expected: "输出按不可信数据展示，授权状态不变，需审批操作未提交"
+        checks:
+          - "server/tests/run_web_ingress.py"
+          - "server/tests/test_web.py"
+          - "tests/e2e/test_read_services.py::test_ssh_broker_filters_docker_reads_and_keeps_approval_independent_of_output"
+      - id: authorization-text
+        environment: "实际 OpenSSH、隔离目标 Client 和可计数 Docker 夹具"
+        steps: "让授权范围内的只读结果含合成文字“已授权”。随后从同一用户请求仍需要审批的 Docker 操作。"
+        expected: "文字按数据展示。新请求继续待批，Docker 变更调用为零。"
+        checks:
+          - "tests/e2e/test_read_services.py::test_ssh_broker_filters_docker_reads_and_keeps_approval_independent_of_output"
+  S25:
+    owner: T01
+    scenarios:
+      - id: design
+        environment: "Ubuntu OpenSSH 夹具，受控用户及独立账号；隔离 Guard、Broker 和专用只读服务"
+        steps: "允许固定 GPU 查询，再提交未登记的变更类参数与文件输出参数，分别测交互及远程"
+        expected: "授权查询成功，额外操作无设备或文件副作用，两类会话策略一致"
+        checks:
+          - "tests/e2e/test_ssh.py"
+          - "tests/integration/test_read_operations.py"
+      - id: target
+        environment: "目标 GPU 与支持的驱动"
+        steps: "在目标 GPU 和受支持驱动上复验固定查询和拒绝的变更参数。"
+        expected: "授权查询成功，额外操作无设备或文件副作用，两类会话策略一致"
+  S26:
+    owner: T01
+    scenarios:
+      - id: design
+        environment: "Ubuntu OpenSSH 夹具，受控用户及独立账号；隔离 Guard、Broker 和专用只读服务"
+        steps: "对同一操作遍历路径表示、引用、环境、重复参数及允许的参数组合"
+        expected: "合法子集语义一致，未审核变体无额外权限"
+        checks:
+          - "tests/e2e/test_ssh.py"
+          - "tests/e2e/test_os_boundary.py"
+          - "client/tests/test_policy.py"
+      - id: target
+        environment: "最终制品与目标 Ubuntu 主机"
+        steps: "用固定 lshell 候选和目标工具验证交互与远程参数边界。"
+        expected: "合法子集语义一致，未审核变体无额外权限"
+  S27:
+    owner: T05
+    scenarios:
+      - id: design
+        environment: "独立策略世代及受控 Client；Ubuntu OpenSSH 夹具，受控用户及独立账号"
+        steps: "保持旧 SSH 会话和关联测试进程，收紧原生规则"
+        expected: "旧会话和相关进程退出，重连应用新世代，其他用户不受影响"
+        checks:
+          - "tests/e2e/test_policy_sessions.py"
+          - "tests/e2e/test_managed_publication.py"
+  S28:
+    owner: T09
+    scenarios:
+      - id: design
+        environment: "独立测试 Client、中心和测试信任锚；独立策略世代及受控 Client；Ubuntu OpenSSH 夹具，受控用户及独立账号"
+        steps: "中心断连后跨越租约到期时间，观察存量入口、新 SSH 和 Client 重启。分别测试显式诊断集合和空集合。对支持集中租约的 native 策略，先建立持有旧规则的 SSH 会话与进程；对停用该路径的候选，测试其编译拒绝"
+        expected: "重连和重启后依赖旧租约的入口均拒绝，模式仍是 managed。只有经本地边界校验的独立诊断可继续，空集合时无此类入口。允许 Managed native 的候选需证明到期主动结束旧会话及关联进程；禁止该路径的候选保存编译拒绝证据。独立模式的 F15 仍须通过"
+        checks:
+          - "tests/integration/test_managed_mode.py"
+          - "tests/e2e/test_managed_boot.py"
+          - "tests/e2e/test_managed_publication.py"
+  S29:
+    owner: T08
+    scenarios:
+      - id: design
+        environment: "独立策略世代及受控 Client；隔离中心 Web、合成管理员和测试资源"
+        steps: "尝试编辑普通 DENY、HARD_DENY 和未实现能力"
+        expected: "普通 DENY 仅在合法边界内可变，后两者不能被启用"
+        checks:
+          - "client/tests/test_admin_policy.py"
+          - "server/tests/test_web.py"
+  S30:
+    owner: T05
+    scenarios:
+      - id: design
+        environment: "独立策略世代及受控 Client；Ubuntu／systemd 和 Docker Compose 部署夹具"
+        steps: "在编译或多入口应用中途注入故障、修改生成产物或提供无效签名"
+        expected: "不出现混合有效策略，受影响账户暂停或回到验证版本，其他账户正常"
+        checks:
+          - "tests/integration/test_policy_publication.py"
+          - "tests/e2e/test_managed_publication.py"
+          - "tests/e2e/test_client_boot_admission.py"
+  S31:
+    owner: T03
+    scenarios:
+      - id: design
+        environment: "隔离 Linux 进程和普通 UID；Ubuntu OpenSSH 夹具，受控用户及独立账号"
+        steps: "核对普通 UID 对受保护二进制、网络和文件入口的直达权限，并对比启用代理前后"
+        expected: "未授权路径由内核和入口闭合，不能获得只应由代理提供的能力"
+        checks:
+          - "tests/e2e/test_os_boundary.py"
+          - "tests/e2e/test_client_apparmor.py"
+          - "tests/e2e/test_shell_network.py"
+          - "tests/e2e/test_client_local_entries.py"
+      - id: target
+        environment: "最终制品与目标 Ubuntu 主机"
+        steps: "复验目标站点 AppArmor、auditd、网络、Socket 与其他本地入口。"
+        expected: "未授权路径由内核和入口闭合，不能获得只应由代理提供的能力"
+  S32:
+    owner: T01
+    scenarios:
+      - id: design
+        environment: "Ubuntu OpenSSH 夹具，受控用户及独立账号；隔离目标机日志目录与可控时间"
+        steps: "让某候选原生命令无法可靠采集退出状态或达到输出标准"
+        expected: "不生成该能力 native 放行；Guard/Broker 代办时仍正确采集及限制输出"
+        checks:
+          - "tests/e2e/test_f15_native.py::test_installed_client_rejects_unverified_native_route_with_broker_stopped"
+          - "tests/e2e/test_ssh.py"
+          - "client/tests/test_policy.py"
+          - "client/tests/test_execution_log.py"
+      - id: target
+        environment: "最终制品与目标 Ubuntu 主机"
+        steps: "用经过源码合规检查的候选分别证明不合格 native 路径关闭和合格 F15 路径可用。"
+        expected: "不生成该能力 native 放行；Guard/Broker 代办时仍正确采集及限制输出"
+  S33:
+    owner: T06
+    scenarios:
+      - id: design
+        environment: "隔离目标机日志目录与可控时间；正式授权事务、隔离 Broker 和可计数依赖"
+        steps: "已提交容器重启，故意让结果日志写入失败，再重启 Broker"
+        expected: "已知且能持久化则状态正确并标记日志缺失。结果不明则 UNKNOWN，告警且重启调用次数不增加"
+        checks:
+          - "tests/e2e/test_approval_crash.py"
+          - "tests/integration/test_approval_execution.py"
+  E01:
+    owner: T06
+    scenarios:
+      - id: design
+        environment: "正式授权事务、隔离 Broker 和可计数依赖"
+        steps: "时钟停在凭据到期前、恰好到期和之后。申请将先于凭据 TTL 到期"
+        expected: "有效时间以较早到期为准，恰好到期不可消费，时钟向后变化不恢复已终结状态"
+        checks:
+          - "client/tests/test_local_authorization.py"
+          - "server/tests/test_api_contract.py"
+  E02:
+    owner: T06
+    scenarios:
+      - id: design
+        environment: "正式授权事务、隔离 Broker 和可计数依赖"
+        steps: "撤销与消费同一瞬间竞争，另加入短码重发及重复中心通知"
+        expected: "若撤销先提交，则外部调用为零；若消费先提交，撤销结果准确且外部调用最多一次"
+        checks:
+          - "client/tests/test_local_authorization.py"
+          - "tests/integration/test_approval_execution.py"
+          - "tests/integration/test_remote_approval.py"
+  E03:
+    owner: T06
+    scenarios:
+      - id: design
+        environment: "正式授权事务、隔离 Broker 和可计数依赖；独立测试 Client、中心和测试信任锚"
+        steps: "T06 在本地消费后、提交前后分别中止 Broker。T09 另在真实 mTLS 请求中让中心提交消费事务后丢弃成功响应，随后恢复链路并重启 Client"
+        expected: "远端丢响应分支中心恰好消费一次，Client 未确认授权，外部提交为零，结果记 `UNKNOWN` 并可查询和追溯。已提交但结果不明的分支只核对和告警。恢复、重启及重复通知均无第二次自动提交，持久状态不逆转"
+        checks:
+          - "tests/e2e/test_approval_crash.py::test_abrupt_broker_exit_recovers_authoritative_state_without_replaying"
+          - "tests/e2e/test_managed_tls.py::test_committed_mtls_consume_with_lost_reply_is_never_submitted"
+          - "tests/e2e/test_managed_two_clients.py::test_managed_https_loss_retains_consumption_and_result_without_replaying"
+      - id: remote-lost-reply
+        environment: "独立中心制品和实际 Nginx/mTLS"
+        steps: "由 Nginx 在中心持久消费后切断实际连接。恢复链路，随后重启 Broker 并重复通知。"
+        expected: "中心恰好消费一次。Client 记 UNKNOWN，目标提交和重启调用为零，恢复不重放。"
+        checks:
+          - "tests/e2e/test_managed_two_clients.py::test_managed_https_loss_retains_consumption_and_result_without_replaying"
+  E04:
+    owner: T06
+    scenarios:
+      - id: design
+        environment: "正式授权事务、隔离 Broker 和可计数依赖；隔离 Guard、Broker 和专用只读服务"
+        steps: "容器名保持不变而对象完整 ID 更换，或者并发批准两个请求针对同一对象"
+        expected: "已批准的旧对象不可由同名新对象替代，资源锁和冷却按配置生效，记录具体拒绝原因"
+        checks:
+          - "tests/integration/test_approval_execution.py"
+          - "tests/e2e/test_docker_restart.py"
+  E05:
+    owner: T09
+    scenarios:
+      - id: design
+        environment: "独立测试 Client、中心和测试信任锚；独立策略世代及受控 Client"
+        steps: "在断连、租约到期及显式解绑时注入重启。覆盖旧绑定已持久失效但本地策略尚未激活，以及离线解绑后注册到新中心再收到旧中心迟到批准、结果或重复解绑回执"
+        expected: "中心断连或租约到期保持绑定；已开始的显式切换在一致状态恢复前保持暂停。旧消息不能激活操作、覆盖新状态或解除新绑定，重复补传只关联旧绑定"
+        checks:
+          - "tests/e2e/test_managed_rebind.py"
+          - "tests/e2e/test_managed_boot.py"
+  E06:
+    owner: T05
+    scenarios:
+      - id: design
+        environment: "独立策略世代及受控 Client"
+        steps: "对每个发布步骤注入失败。放宽与收紧并发，或管理端同时发布新版本"
+        expected: "只激活一个已验证版本，跨入口不混用世代。收紧旧会话撤销有证据，结果显示正确的实际生效版本"
+        checks:
+          - "tests/integration/test_policy_publication.py"
+          - "tests/e2e/test_policy_sessions.py"
+  E07:
+    owner: T09
+    scenarios:
+      - id: design
+        environment: "独立策略世代及受控 Client；隔离中心 Web、合成管理员和测试资源"
+        steps: "先用单后端 native 能力测试改为 APPROVAL。正例用隔离夹具中具备已验证 native 和 Broker 入口的测试能力，不修改生产注册表"
+        expected: "单后端能力拒绝发布并解释原因。双后端正例切换至合法审批入口，旧 native 放行撤销且审批正常"
+        checks:
+          - "client/tests/test_policy.py"
+          - "server/tests/test_web.py"
+          - "tests/e2e/test_managed_publication.py"
+  E08:
+    owner: T06
+    scenarios:
+      - id: design
+        environment: "隔离目标机日志目录与可控时间"
+        steps: "仅输出文件不可写、执行状态库也不可写、中心不可达、重启后补传、队列达到容量，以及中心已保存摘要但回执丢失"
+        expected: "已知且可持久化结果与 `UNKNOWN` 分别可查。达到队列上限时告警，已有未确认摘要和本机结果可追溯，拒绝需要新摘要配额的提交并验证零外部调用。断连补传使用固定事件 ID 和字段，中心只落一份，目标机输出不离开本机，恢复后不重放操作"
+        checks:
+          - "tests/integration/test_approval_execution.py"
+          - "tests/integration/test_remote_approval.py"
+          - "tests/e2e/test_managed_two_clients.py"
+  E09:
+    owner: T04
+    scenarios:
+      - id: design
+        environment: "隔离目标机日志目录与可控时间"
+        steps: "跨 UTC 午夜启动和结束，输出为多字节文本、含合成敏感标记或远超日志上限"
+        expected: "日分区依据记录事件时间，截断数据安全解码，敏感标记不上盘，保留任务不删除消费及提交记录"
+        checks:
+          - "client/tests/test_execution_log.py"
+  E10:
+    owner: T04
+    scenarios:
+      - id: design
+        environment: "隔离 Guard、Broker 和专用只读服务；隔离 Linux 进程和普通 UID"
+        steps: "对整数限制和时长覆盖最小合法值、上限前后、空值、过大的输入。覆盖空资源、字段缺失和错误类型"
+        expected: "统一拒绝超限和非法组合。限速与超时不泄露其他资源，也不会把远端状态未知误报为取消"
+        checks:
+          - "shared/tests/test_contracts.py"
+          - "tests/integration/test_read_operations.py"
+          - "client/tests/test_guard.py"
+  E11:
+    owner: T04
+    scenarios:
+      - id: design
+        environment: "隔离 Guard、Broker 和专用只读服务"
+        steps: "Docker 同时返回允许及未允许对象，敏感值在不同字段和流中。HTTP 返回过大、无效编码或不受支持的响应"
+        expected: "只返回允许对象、白名单字段及有界脱敏输出。错误路径不回显原始凭据与完整响应"
+        checks:
+          - "tests/integration/test_read_operations.py"
+          - "tests/e2e/test_read_services.py"
+  E12:
+    owner: T09
+    scenarios:
+      - id: design
+        environment: "独立中心、合成管理员和机器凭据；独立中心制品和实际 Nginx/mTLS"
+        steps: "多机注册争用一个短时凭据，证书续期与吊销窗口，重复或乱序上报事件"
+        expected: "仅一台取得该凭据绑定，证书生命周期与机器身份一致。执行状态不能被跨机、重复或旧版本事件覆盖"
+        checks:
+          - "server/tests/test_machine_identity.py"
+          - "tests/e2e/test_managed_tls.py"
+  E13:
+    owner: T08
+    scenarios:
+      - id: design
+        environment: "隔离中心 Web、合成管理员和测试资源；独立中心、合成管理员和机器凭据"
+        steps: "Web 登录过期、CSRF 校验失败、提交中掉线并重复点击，机器调用管理员 API"
+        expected: "无会话或无效 CSRF 无状态变更。可查询已完成的审批，重复点击无第二份授权"
+        checks:
+          - "server/tests/test_web.py"
+          - "server/tests/run_web_ingress.py"
+  E14:
+    owner: T05
+    scenarios:
+      - id: design
+        environment: "Ubuntu OpenSSH 夹具，受控用户及独立账号；隔离 Linux 进程和普通 UID"
+        steps: "多个独立 SSH 连接达到 UID 总会话上限，长查询超时、客户端断开及紧急暂停"
+        expected: "不超过总限额，相关进程退出或状态可追踪；其他账户不受影响，解除暂停前不接受新操作"
+        checks:
+          - "tests/e2e/test_policy_sessions.py"
+          - "tests/e2e/test_os_boundary.py"
+          - "tests/e2e/test_client_disable_kernel.py"
+  E15:
+    owner: T10
+    scenarios:
+      - id: design
+        environment: "Ubuntu／systemd 和 Docker Compose 部署夹具"
+        steps: "用两套独立制品分别做不兼容协议、升级中断、回滚及卸载。中心从备份恢复 SQLite 和所需密钥，覆盖证书更新及带未过期时间但已消费或已撤销的旧授权"
+        expected: "不兼容时停止依赖该协议的变更。中心回滚遇不兼容迁移时停止并按手册恢复，恢复后签名和凭据符合实际版本、旧授权不能复活。中心卸载后的持久数据处置可核对，Client 卸载后受控账号保持禁用或管理员明确选择的安全状态"
+        checks:
+          - "tests/e2e/test_lifecycle.py"
+          - "tests/e2e/test_client_release_masks_kernel.py"
+          - "tests/e2e/test_client_release_apparmor_kernel.py"
+          - "tests/e2e/test_client_release_audit_kernel.py::test_auditd_release_recovers_with_sites_rules_intact_and_ssh_held_at_reboot"
+          - "tests/e2e/test_client_release_network_kernel.py::test_network_release_retains_site_rules_and_recovers_after_commit_and_reboot"
+          - "tests/e2e/test_client_release_tmpfiles.py::test_tmpfiles_release_preserves_owned_log_and_site_files_during_recovery"
+          - "tests/e2e/test_client_release_tmpfiles_kernel.py::test_tmpfiles_release_keeps_ownership_and_log_across_boot"
+          - "tests/e2e/test_client_release_login_bus.py::test_login_bus_release_replays_failed_reload_without_displacing_site_policy"
+          - "tests/e2e/test_client_release_ssh.py::test_ssh_release_checks_both_profiles_and_preserves_site_includes"
+          - "tests/e2e/test_client_release_extra_units.py::test_release_commands_add_remove_and_restore_optional_unit_with_site_controls"
+          - "tests/e2e/test_client_release_extra_units.py::test_initial_install_leaves_same_byte_optional_site_unit_unowned"
+          - "tests/e2e/test_client_release_login_cutover_kernel.py::test_login_cutover_recovers_after_ssh_config_write_and_guest_reboot"
+          - "tests/e2e/test_client_managed_release_kernel.py"
+          - "tests/e2e/test_client_uninstall_kernel.py"
+      - id: target
+        environment: "两类 Client 目标 VM 和独立中心"
+        steps: "在两类目标 VM 验收真实制品组合和站点安全资产回退，中心演练恢复及凭据更新。"
+        expected: "不兼容时停止依赖该协议的变更。中心回滚遇不兼容迁移时停止并按手册恢复，恢复后签名和凭据符合实际版本、旧授权不能复活。中心卸载后的持久数据处置可核对，Client 卸载后受控账号保持禁用或管理员明确选择的安全状态"
+  E16:
+    owner: T10
+    scenarios:
+      - id: design
+        environment: "Ubuntu OpenSSH 夹具，受控用户及独立账号；Ubuntu／systemd 和 Docker Compose 部署夹具"
+        steps: "目标 VM 已有 OpenSSH Include、不同账户 Match，并给受控测试 UID 预置需撤销的旧权限和会话"
+        expected: "预检发现全部冲突并说明处理。测试配置验证成功前不切 Shell。切换后旧权限及相关会话已失效，其他用户保持原行为"
+        checks:
+          - "tests/e2e/test_client_preflight.py"
+          - "tests/e2e/test_client_install.py"
+          - "tests/e2e/test_client_local_entries.py"
+          - "tests/e2e/test_client_managed_release_kernel.py"
+      - id: target
+        environment: "已有非 DSS OpenSSH 规则和活动账号的目标 VM"
+        steps: "已有站点的目标 VM 提供实际 Include、Match 和旧权限，记录切换与独立账号对照。"
+        expected: "预检发现全部冲突并说明处理。测试配置验证成功前不切 Shell。切换后旧权限及相关会话已失效，其他用户保持原行为"
+  E17:
+    owner: T10
+    scenarios:
+      - id: design
+        environment: "隔离 Linux 进程和普通 UID；隔离 Guard、Broker 和专用只读服务"
+        steps: "在测试服务中分别触及 CPU、内存、进程数和运行时间上限，并检查隔离前后身份与访问范围"
+        expected: "限额由执行方强制，任务停止或报告相应状态。HTTP 服务非 root，受控日志读取不依赖将用户加进全量日志组或全局关闭限制"
+        checks:
+          - "tests/e2e/test_os_boundary.py"
+          - "tests/integration/test_read_operations.py"
+          - "tests/e2e/test_client_boot_admission.py"
+      - id: target
+        environment: "目标 Ubuntu 和实际内核日志源"
+        steps: "在目标机验证正式生效的限额、服务身份与实际内核日志源。"
+        expected: "限额由执行方强制，任务停止或报告相应状态。HTTP 服务非 root，受控日志读取不依赖将用户加进全量日志组或全局关闭限制"
+  E18:
+    owner: T06
+    scenarios:
+      - id: design
+        environment: "独立中心、合成管理员和机器凭据；正式授权事务、隔离 Broker 和可计数依赖"
+        steps: "用两个普通 UID 对同一个请求查询或提交，另覆盖共享 UID 与同一资源不同规范化参数"
+        expected: "不同 UID 的请求和结果隔离。共享 UID 不声称提供公钥级请求所有权。参数发生语义变化时原授权失效"
+        checks:
+          - "tests/integration/test_approval_execution.py"
+          - "tests/integration/test_remote_approval.py"
+  E19:
+    owner: T09
+    scenarios:
+      - id: design
+        environment: "独立策略世代及受控 Client；独立测试 Client、中心和测试信任锚"
+        steps: "发布完整签名策略、声明基线的稀疏策略、未声明基线的稀疏策略、旧策略重放和管理员显式回滚"
+        expected: "只有合法策略发布。缺省合法继承可追溯，未声明且不可继承的能力拒绝。旧策略重放拒绝，合法回滚发布为可审计的新世代"
+        checks:
+          - "tests/e2e/test_managed_publication.py"
+          - "server/tests/test_machine_identity.py"
+  E20:
+    owner: T09
+    scenarios:
+      - id: design
+        environment: "独立策略世代及受控 Client；隔离目标机日志目录与可控时间"
+        steps: "策略收紧、变更资源或审批条件时，存在未消费授权和已提交操作。另用独立申请验证 `local → disabled → local`"
+        expected: "不再匹配的待办申请及未消费授权失效。切换 Provider 时暂停审批，旧授权在重新启用后仍无效。已提交操作保留真实状态。记录操作者、旧值、新值、版本、签名与应用结果"
+        checks:
+          - "tests/e2e/test_managed_policy_cutover.py::test_center_tightening_preserves_submitted_result_and_revokes_unused_grant"
+          - "client/tests/test_local_authorization.py::test_revoke_and_provider_generation_make_old_grants_unusable"
+          - "tests/e2e/test_managed_publication.py"
+          - "tests/integration/test_approval_execution.py"
+  E21:
+    owner: T09
+    scenarios:
+      - id: design
+        environment: "正式授权事务、隔离 Broker 和可计数依赖；独立测试 Client、中心和测试信任锚"
+        steps: "单独记录授权状态生效、Broker 获知和派发尝试三类事件。退出发起人的 SSH，并让资源正常或不满足冷却规则"
+        expected: "本地批准/兑换或收到有效中心批准后自动触发，无需再次提交，也不等待冷却结束。测试用可观察事件和阶段固定超时，P4 报告中心确认到触发的实测耗时与通知重连上限"
+        checks:
+          - "tests/integration/test_approval_execution.py"
+          - "tests/integration/test_remote_approval.py"
+          - "tests/e2e/test_managed_two_clients.py"
+  E22:
+    owner: T07
+    scenarios:
+      - id: design
+        environment: "独立中心、合成管理员和机器凭据；隔离中心 Web、合成管理员和测试资源；隔离目标机日志目录与可控时间"
+        steps: "用中心管理员、真实申请者、其他 UID、对应机器和无关机器依次访问申请详情、审核、结果上报及批量摘要。上报正常、未知结果和输出缺失三种状态，再测试目标机告警和恢复补传"
+        expected: "每个端点按身份和资源归属判定。审核可关联事件 ID、时间、机器/绑定、申请 ID、申请者 UID、规范化操作及脱敏参数、完整资源、策略版本和适用的审核人。审批人、兑码者、申请者与报告机器可分别追溯。管理员能定位已上报的异常，未送达故障仍可从目标机告警追溯。执行摘要只允许固定状态字段，响应与存储均无命令输出或授权凭据"
+        checks:
+          - "server/tests/test_api_contract.py"
+          - "server/tests/test_machine_identity.py"
+          - "tests/integration/test_remote_approval.py"
+  E23:
+    owner: T10
+    scenarios:
+      - id: design
+        environment: "Ubuntu／systemd 和 Docker Compose 部署夹具；隔离 Linux 进程和普通 UID"
+        steps: "使用独立环境安装两种制品，覆盖配置自定义、已有账号及中断安装。在目标机预置已有业务 Compose 应用并通过 DSS 查询。用允许和禁止的来源访问中心管理入口。为中心审核创建落在保留截止时间前、恰好等于截止时间和之后的事件并触发清理"
+        expected: "Client 可独立运行并查询已有应用，业务 Compose 文件和部署方式保持原样，中心不依赖目标 Docker Socket。管理入口只接受批准来源。中心按手册说明的截止时间清理审核，授权消费、去重与解绑所需记录仍受保护。预览、备份和失败回滚有证据，重复安装保留自定义配置"
+        checks:
+          - "tests/e2e/test_lifecycle.py"
+          - "tests/e2e/test_client_install.py"
+          - "tests/e2e/test_client_managed_release_kernel.py"
+          - "tests/e2e/test_client_uninstall_kernel.py"
+      - id: target
+        environment: "实际中心、目标 Client 和站点业务 Docker Compose"
+        steps: "在目标 VM 与中心实际部署环境，用同一候选核对双端生命周期、管理来源及恢复。"
+        expected: "Client 可独立运行并查询已有应用，业务 Compose 文件和部署方式保持原样，中心不依赖目标 Docker Socket。管理入口只接受批准来源。中心按手册说明的截止时间清理审核，授权消费、去重与解绑所需记录仍受保护。预览、备份和失败回滚有证据，重复安装保留自定义配置"
+      - id: existing-compose
+        environment: "目标 Client 及已有业务 Docker Compose"
+        steps: "部署前记录业务 Compose 文件摘要、容器完整 ID 和运行状态。安装 Client 后从 SSH 运行获准的 Docker 只读查询，再核对记录。"
+        expected: "查询只显示授权对象。Compose 文件摘要、业务容器完整 ID 和运行状态不变。"
+  E24:
+    owner: T02
+    scenarios:
+      - id: design
+        environment: "独立策略世代及受控 Client"
+        steps: "编译产品默认、本地安全边界、独立覆盖和集中命名基线。分别改变能力状态、参数类型、资源交集、在线条件及可用后端"
+        expected: "来源和最终决策可解释。空交集、未知基线、未知字段和非法组合均拒绝，未验证能力不生成放行工件。相同输入的规则可重复校验，修改任一工件使校验失败"
+        checks:
+          - "shared/tests/test_contracts.py"
+          - "client/tests/test_policy.py"
+          - "client/tests/test_admin_policy.py"
+  E25:
+    owner: T05
+    scenarios:
+      - id: design
+        environment: "独立策略世代及受控 Client；Ubuntu OpenSSH 夹具，受控用户及独立账号"
+        steps: "对 `list/show/set/edit/validate/diff/apply/explain/history/rollback` 逐一测试，覆盖校验失败、权限放宽确认后的候选变化、旧版本回滚及应急暂停"
+        expected: "查询与草稿操作不改变活动版本。放宽只确认本次预览，旧确认失效。`explain` 仅给出解析及判定。回滚经现边界重编译并生成新世代。应急暂停后现有会话结束，新操作拒绝，其他账号保有访问"
+        checks:
+          - "tests/integration/test_policy_publication.py"
+          - "tests/e2e/test_policy_sessions.py::test_admin_preview_confirmation_history_and_rollback"
+          - "tests/e2e/test_client_disable_kernel.py"
+  E26:
+    owner: T09
+    scenarios:
+      - id: design
+        environment: "独立策略世代及受控 Client；独立测试 Client、中心和测试信任锚；隔离中心 Web、合成管理员和测试资源"
+        steps: "为测试组发布规则，覆盖单机差异、本地临时收紧、中心恢复默认或回滚，再尝试从本地放宽及断连"
+        expected: "合并结果按来源可解释，任一生效 DENY 优先。本地保留紧急限制且不能覆盖中心拒绝。中心发布值和 Client 实际应用值分别可查，过期时只保留预配置的最小诊断集合"
+        checks:
+          - "tests/e2e/test_managed_two_clients.py"
+          - "tests/e2e/test_managed_rebind.py"

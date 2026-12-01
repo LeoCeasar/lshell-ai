@@ -1,0 +1,4 @@
+session [success=1 auth_err=ignore default=die] pam_succeed_if.so quiet user = devops
+session required pam_env.so user_readenv=1 envfile=/etc/default/locale
+session [success=1 auth_err=ignore default=die] pam_succeed_if.so quiet user != devops
+session required pam_env.so user_readenv=0 envfile=/etc/default/locale

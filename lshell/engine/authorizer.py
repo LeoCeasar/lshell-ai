@@ -2,6 +2,7 @@
 
 import os
 import re
+import shlex
 from typing import NamedTuple
 
 from lshell import sec
@@ -16,6 +17,19 @@ class AuthorizationDecision(NamedTuple):
     allowed: bool
     reason: reasons.Reason
     ast: object
+
+
+DIRECT_BUILTINS = frozenset({"cd", "exit", "help", "history", "jobs", "lshow"})
+
+
+def _exact_argv_allowed(tokens, rules):
+    for rule in rules:
+        try:
+            if tuple(shlex.split(rule)) == tokens:
+                return True
+        except ValueError:
+            continue
+    return False
 
 
 def _deny(code, ast, **details):
@@ -127,6 +141,13 @@ def authorize(
 
     oline = canonical_ast.line
     line = oline.strip()
+    direct = policy.get("direct_exec") == 1
+    if direct:
+        if len(canonical_ast.sequence) != 1 or len(canonical_ast.commands) != 1:
+            return _deny(reasons.UNKNOWN_SYNTAX, canonical_ast, command=oline, line=oline)
+        node = canonical_ast.commands[0]
+        if node.assignments or not (os.path.isabs(node.executable) or node.executable in DIRECT_BUILTINS):
+            return _deny(reasons.UNKNOWN_SYNTAX, canonical_ast, command=oline, line=oline)
 
     for item in _quoted_literals_without_assignment(line):
         if os.path.exists(item):
@@ -139,7 +160,7 @@ def authorize(
                     line=oline,
                 )
 
-    if re.findall(r"[\x01-\x1F\x7F]", oline):
+    if re.findall(r"[\x01-\x1F\x7F]", oline) or (direct and "\0" in oline):
         return _deny(
             reasons.FORBIDDEN_CONTROL_CHAR,
             canonical_ast,
@@ -156,7 +177,7 @@ def authorize(
         )
 
     expansion_inspection = sec.inspect_shell_expansions(line)
-    if expansion_inspection.malformed:
+    if expansion_inspection.malformed or (direct and expansion_inspection.executable_expansions):
         return _deny(
             reasons.UNKNOWN_SYNTAX,
             canonical_ast,
@@ -225,11 +246,9 @@ def authorize(
                     missing_target=False,
                 )
 
-        if (
-            full_command not in allowed_commands
-            and command not in allowed_commands
-            and command
-        ):
+        exact = (_exact_argv_allowed(command_node.tokens, allowed_commands) if direct
+                 else full_command in allowed_commands)
+        if command and command not in allowed_commands and not exact:
             if policy.get("strict"):
                 return _deny(
                     reasons.FORBIDDEN_COMMAND,
@@ -284,7 +303,7 @@ def authorize_line(
 ):
     """Convenience helper: parse -> normalize -> authorize."""
     parsed = engine_parser.parse(line)
-    canonical = normalizer.normalize(parsed)
+    canonical = normalizer.normalize(parsed, literal_words=policy.get("direct_exec") == 1)
     return authorize(
         canonical,
         policy,

@@ -28,7 +28,6 @@ RUNTIME_LIMIT_INT_KEYS = (
     "max_processes",
 )
 
-_DEFAULT_SESSION_STATE_ROOT = os.path.join(tempfile.gettempdir(), "lshell", "sessions")
 
 
 @dataclass(frozen=True)
@@ -90,7 +89,7 @@ def _session_state_root():
     configured = os.environ.get("LSHELL_SESSION_DIR")
     if configured:
         return configured
-    return _DEFAULT_SESSION_STATE_ROOT
+    return os.path.join(tempfile.gettempdir(), "lshell", "sessions")
 
 
 def _sanitize_component(value):

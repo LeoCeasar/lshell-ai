@@ -1,0 +1,30 @@
+ARG DSS_F15_RELEASE_BASE=dss-f15-signoff-release-base:local
+FROM ${DSS_F15_RELEASE_BASE}
+
+RUN python3 - <<'PY'
+from pathlib import Path
+from shutil import copy2
+import subprocess
+from tempfile import TemporaryDirectory
+
+source = Path('/source-release')
+previous = Path('/f15-previous')
+previous.mkdir()
+client, = source.glob('dss_client-*.whl')
+for wheel in source.glob('*.whl'):
+    if wheel != client:
+        copy2(wheel, previous / wheel.name)
+with TemporaryDirectory() as area:
+    subprocess.run(['python3', '-m', 'wheel', 'unpack', '-d', area, client], check=True)
+    tree, = Path(area).iterdir()
+    metadata, = tree.glob('*.dist-info/METADATA')
+    contents = metadata.read_text()
+    assert contents.count('Version: 0.1.0\n') == 1
+    metadata.write_text(contents.replace('Version: 0.1.0\n', 'Version: 0.0.9\n', 1))
+    for path in tree.glob('dss_client-0.1.0.*'):
+        path.rename(path.with_name(path.name.replace('0.1.0', '0.0.9', 1)))
+    subprocess.run(['python3', '-m', 'wheel', 'pack', '-d', previous, tree], check=True)
+with (previous / 'SHA256SUMS').open('wb') as manifest:
+    subprocess.run(['sha256sum', *sorted(path.name for path in previous.glob('*.whl'))],
+                   cwd=previous, stdout=manifest, check=True)
+PY

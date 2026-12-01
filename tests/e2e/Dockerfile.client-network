@@ -1,0 +1,6 @@
+ARG DSS_NETWORK_INSTALL_BASE=lshell-dss-t10-prepared:local
+FROM $DSS_NETWORK_INSTALL_BASE
+
+RUN apt-get update -o Acquire::Languages=none \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends nftables \
+    && rm -rf /var/lib/apt/lists/*

@@ -1,0 +1,7 @@
+[Unit]
+Description=DSS Client services
+Requires=dss-broker.service dss-guard.socket dss-http.socket
+Wants=dss-audit-rotate@root.timer dss-audit-rotate@dss-guard.timer
+
+[Install]
+WantedBy=multi-user.target

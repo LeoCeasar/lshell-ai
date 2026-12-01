@@ -1,0 +1,7 @@
+ARG DSS_LOGIND_INSTALL_BASE=lshell-dss-t10-pam:local
+FROM $DSS_LOGIND_INSTALL_BASE
+
+RUN sed -i 's/^Components:.*/Components: main universe/' /etc/apt/sources.list.d/ubuntu.sources \
+    && apt-get update -o Acquire::Languages=none \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends libpam-systemd polkitd \
+    && rm -rf /var/lib/apt/lists/*

@@ -59,7 +59,7 @@ def _parse_command_words(command_text):
     }
 
 
-def normalize(parsed_ast):
+def normalize(parsed_ast, *, literal_words=False):
     """Normalize parse output into canonical command nodes."""
     if parsed_ast.parse_error:
         return CanonicalAST(
@@ -75,8 +75,7 @@ def normalize(parsed_ast):
         if item in OPERATORS:
             continue
 
-        normalized = re.sub(r"\)$", "", item)
-        normalized = " ".join(normalized.split())
+        normalized = item if literal_words else " ".join(re.sub(r"\)$", "", item).split())
         parsed = _parse_command_words(normalized)
         if parsed is None:
             return CanonicalAST(
