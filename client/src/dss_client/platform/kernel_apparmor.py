@@ -176,13 +176,14 @@ def apply_profile_release(previous, offered, state, transaction, *, forward):
     _require_live(live_profile(), expected[index])
 
 
-def enforce(*, check_only):
+def enforce(*, check_only, locked_gate=None):
+    """Set up or verify the profile. Supply a gate only while holding its writer lock."""
     if os.getuid() or os.geteuid():
         raise PolicyError("DSS AppArmor setup requires root")
     require_dedicated_uid(controlled_account())
     require_executable(PARSER)
-    gate = PublicationGate()
-    with nullcontext() if check_only else gate.writer():
+    gate = PublicationGate() if locked_gate is None else locked_gate
+    with nullcontext() if check_only or locked_gate is not None else gate.writer():
         if not check_only:
             gate.pause_ticket()
         _verify_site_markers()

@@ -205,3 +205,22 @@ def test_offline_dependency_resolution_rejects_direct_references(preflight, tmp_
     monkeypatch.setattr(preflight, "_run", must_not_run)
     with pytest.raises(ValueError, match="direct dependency source"):
         preflight.resolve_wheelhouse([path])
+
+
+def test_offline_resolution_has_its_own_bounded_timeout(preflight, tmp_path, monkeypatch):
+    from zipfile import ZipFile
+
+    path = tmp_path / "fixture-1.0-py3-none-any.whl"
+    with ZipFile(path, "w") as wheel:
+        wheel.writestr("fixture-1.0.dist-info/METADATA", "Name: fixture\n")
+    calls = []
+
+    def run(args, *, timeout, **_options):
+        calls.append((args, timeout))
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+    monkeypatch.setattr(preflight.subprocess, "run", run)
+    preflight.resolve_wheelhouse([path])
+    preflight._run(preflight.SSHD, "-t")
+    assert "--no-index" in calls[0][0] and "--dry-run" in calls[0][0]
+    assert [timeout for _args, timeout in calls] == [60, 10]

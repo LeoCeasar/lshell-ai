@@ -11,6 +11,7 @@ import stat
 import subprocess
 import sys
 
+from dss_client.platform import kernel_apparmor, kernel_audit
 from dss_client.platform.boot_admission import admit_boot_locked, verify_platform, withdraw_boot_receipt
 from dss_client.platform.persistent_file import create_if_missing
 from dss_client.platform.service_readiness import verify_closed_sockets
@@ -178,7 +179,7 @@ def _ssh(args, context, *, user, source, key, command, password=False):
         "-o", "ConnectTimeout=5", "-o", "ConnectionAttempts=1", "-o", "ClearAllForwardings=yes",
         "-o", "StrictHostKeyChecking=yes", "-o", "GlobalKnownHostsFile=/dev/null",
         "-o", f"UserKnownHostsFile={args.known_hosts}", "-o", "HostKeyAlias=dss-client-activation",
-        "-l", user, args.probe_host, command, env=env, stdin=subprocess.DEVNULL,
+        "-l", user, args.probe_host, command, env=env, stdin=subprocess.DEVNULL, timeout=30,
     )
 
 
@@ -259,6 +260,13 @@ def _abort(activation, account, record, candidate, ports):
     return failures
 
 
+def _configure_platform(gate):
+    systemctl("start", "auditd.service")
+    kernel_apparmor.enforce(check_only=False, locked_gate=gate)
+    kernel_audit.enforce(check_only=False, locked_gate=gate)
+    systemctl("start", "dss-network.service")
+
+
 def activate(args):
     activation = PolicyActivation()
     gate = activation.gate
@@ -300,6 +308,8 @@ def activate(args):
                                   candidate=candidate, service_ports=ports,
                                   keepalive=preflight.ssh_keepalive(_template(PRODUCT / "share/dss/sshd/devops.conf")))
             generation, ticket = _bootstrap(activation)
+            if args.configure_platform:
+                _configure_platform(gate)
             verify_platform()
             verify_closed_sockets()
             revoke_sessions(account)
@@ -334,7 +344,9 @@ def activate(args):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument("--verify-host", action="store_true", help=argparse.SUPPRESS)
+    setup = parser.add_mutually_exclusive_group()
+    setup.add_argument("--verify-host", action="store_true", help=argparse.SUPPRESS)
+    setup.add_argument("--configure-platform", action="store_true", help="configure Client platform security before activation")
     for name in ("probe-host", "probe-source", "denied-source"):
         parser.add_argument("--" + name, type=ipaddress.ip_address)
     for name in ("known-hosts", "devops-key", "control-key", "password-file"):

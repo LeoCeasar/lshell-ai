@@ -110,6 +110,7 @@ def test_packaged_compose_center_restore_and_network_boundary(tmp_path):
     from test_machine_identity import authority_material, make_csr
 
     image = os.environ["DSS_T10_CENTER_IMAGE"]
+    install_flags = ("--from-source",) if os.environ.get("DSS_T10_CENTER_FROM_SOURCE") == "1" else ()
     project = "dss-t10-" + secrets.token_hex(5)
     recovered_project = project + "-recovery"
     previous_image = project + "-previous:local"
@@ -223,7 +224,8 @@ def test_packaged_compose_center_restore_and_network_boundary(tmp_path):
         roots = {}
         roots["old"], machine_ca = pki("old", site_authority)
         roots["new"], _ = pki("new")
-        _docker("image", "tag", image, previous_image)
+        if not install_flags:
+            _docker("image", "tag", image, previous_image)
         _docker("build", "-q", "-t", candidate_image, "-", value=f'FROM {image}\nLABEL org.dss.fixture="{project}"\n')
         installed_env = env_file("installed", DSS_CENTER_IMAGE=previous_image)
         candidate_env = env_file("candidate", DSS_CENTER_IMAGE=candidate_image)
@@ -235,12 +237,14 @@ def test_packaged_compose_center_restore_and_network_boundary(tmp_path):
         bad_sources.write_text(f"{allowed}/32 1;\n", encoding="ascii")
         bad_sources.chmod(0o666)
         assert "CIDR list is not protected" in operation("install", bad_management, "--preview", check=False).stderr
-        preview = operation("install", installed_env, "--preview")
+        preview = operation("install", installed_env, "--preview", *install_flags)
         assert previous_image in preview.stdout and original_path in preview.stdout
         assert not compose("ps", "-a", "-q").stdout.strip()
-        operation("install", installed_env)
+        if install_flags:
+            assert _docker("image", "inspect", previous_image, check=False).returncode != 0
+        operation("install", installed_env, *install_flags)
         center_id = compose("ps", "-q", "center").stdout.strip()
-        operation("install", installed_env)
+        operation("install", installed_env, *install_flags)
         assert compose("ps", "-q", "center").stdout.strip() == center_id
         start_probes(phase)
         info = json.loads(_docker("inspect", center_id).stdout)[0]
@@ -278,14 +282,14 @@ def test_packaged_compose_center_restore_and_network_boundary(tmp_path):
         compose("exec", "-T", "center", "dss-server", "backup", bundle)
         assert invoke("denied", "POST", request_path + "/consume", body=OPERATION, credential=credential)[0] == 200
 
-        prior_id = _docker("image", "inspect", "--format", "{{.Id}}", image).stdout.strip()
+        prior_id = _docker("image", "inspect", "--format", "{{.Id}}", previous_image).stdout.strip()
         next_id = _docker("image", "inspect", "--format", "{{.Id}}", candidate_image).stdout.strip()
         assert prior_id != next_id and info["Image"] == prior_id
         assert operation("install", candidate_env, check=False).returncode == 1
         _docker("image", "tag", candidate_image, previous_image)
         wrong_previous = operation("upgrade", candidate_env, "--previous-env-file", str(installed_env), check=False)
         assert wrong_previous.returncode == 1 and "match the installed center and ingress release" in wrong_previous.stderr
-        _docker("image", "tag", image, previous_image)
+        _docker("image", "tag", prior_id, previous_image)
         failed_env = env_file("failed-candidate", DSS_CENTER_IMAGE=candidate_image, DSS_WEB_ORIGIN="http://invalid.example")
         alternate = tmp_path / "alternate-management.sources"
         alternate.write_text(f"{subnet} 1;\n", encoding="ascii")

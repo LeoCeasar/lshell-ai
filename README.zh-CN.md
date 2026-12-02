@@ -3,31 +3,28 @@
 [English](README.md)
 
 控制 AI 智能体可以通过 SSH 执行的命令。Client 按生效策略检查每条命令。
-Server 提供集中策略管理、审批和审计记录。Client 也可以独立运行。
+Server 提供集中策略管理、审批和审计记录。
+
+独立运行时，只需安装 Client。
 
 ## 安装 Client
 
 使用默认 OpenSSH systemd 服务的 Ubuntu 24.04。保留一条独立的管理员 SSH 会话。
 将 `devops` 仅用于受控访问。该账号不得拥有 sudo 权限或直接访问 Docker 套接字。
 
-在本仓库的受保护源码目录中，以 root 执行以下命令。
+在 root 持有的本仓库源码目录中，以 root 执行以下命令。
 
 ```sh
 apt-get update
 apt-get install apparmor auditd at cron dbus-user-session libpam-systemd \
   libseccomp2 nftables openssh-server polkitd python3-pip python3-venv sudo
-
-build_dir=$(mktemp -d /root/dss-build.XXXXXXXX)
-python3 -m venv "$build_dir/venv"
-"$build_dir/venv/bin/python" -m pip wheel --wheel-dir "$build_dir/wheels" . ./shared ./client
-(cd "$build_dir/wheels" && sha256sum *.whl > SHA256SUMS)
 ```
 
 将 `192.0.2.10` 替换为 Client 宿主机实际看到的 SSH 来源地址。
 将 `operator` 替换为独立管理员账号。保留用于激活测试的回环地址。
 
 ```sh
-client/deploy/install-client.sh --prepare --wheelhouse "$build_dir/wheels" \
+client/deploy/install-client.sh --prepare --from-source \
   --source 192.0.2.10/32 --source 127.0.0.1/32 --ssh-control-user operator
 ```
 
@@ -40,11 +37,7 @@ client/deploy/install-client.sh --prepare --wheelhouse "$build_dir/wheels" \
 激活 Client。
 
 ```sh
-systemctl start auditd.service
-/opt/dss/bin/dss-apparmor --install
-/opt/dss/bin/dss-kernel-audit --install
-systemctl start dss-network.service
-/opt/dss/share/dss/deploy/activate-client.sh \
+/opt/dss/share/dss/deploy/activate-client.sh --configure-platform \
   --probe-host 127.0.0.1 --probe-source 127.0.0.1 --denied-source 127.0.0.2 \
   --known-hosts /root/dss-probes/known_hosts --devops-key /root/dss-probes/devops \
   --control-user operator --control-key /root/dss-probes/operator
@@ -61,14 +54,12 @@ ssh devops@client.example.com '/opt/dss/bin/dssctl status'
 准备 Docker Compose 和 Python 3。在受保护的源码目录中执行以下命令。
 
 ```sh
-docker build -f server/deploy/Dockerfile -t dss-center:local .
-docker pull nginx:stable-alpine
 cp server/deploy/center.env.example center.env
 cp server/deploy/management.sources.example management.sources
 ```
 
-将 `center.env` 中的 `DSS_CENTER_IMAGE` 设为 `dss-center:local`。
-将 `DSS_WEB_ORIGIN` 设为对外的 HTTPS 地址。将 `DSS_BIND_ADDRESS` 设为 Client 可连接的 Server 地址。
+将 `center.env` 中的 `DSS_WEB_ORIGIN` 设为对外的 HTTPS 地址。
+将 `DSS_BIND_ADDRESS` 设为 Client 可连接的 Server 地址。
 将 `DSS_MANAGEMENT_SOURCES` 设为 `management.sources` 的绝对路径。
 在该文件中填写获准的管理网段。每行一个网段，格式为 `192.0.2.0/24 1;`。
 
@@ -84,7 +75,7 @@ cp server/deploy/management.sources.example management.sources
 卷配置要求见[运维手册](docs/runbooks/dss-operations.md#中心部署准备)。
 
 ```sh
-server/deploy/install-server.sh --project dss-center --env-file center.env
+server/deploy/install-server.sh --from-source --project dss-center --env-file center.env
 docker compose -p dss-center --env-file center.env -f server/deploy/compose.yaml \
   exec center dss-server create-admin operator
 docker compose -p dss-center --env-file center.env -f server/deploy/compose.yaml \

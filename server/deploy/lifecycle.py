@@ -102,6 +102,35 @@ def _image_id(reference):
     return identity
 
 
+def _local_image_id(reference):
+    try:
+        return _image_id(reference)
+    except subprocess.CalledProcessError:
+        return None
+
+
+def _build_source_images(references, work):
+    dockerfile = DEPLOY / "Dockerfile"
+    _protected_content(dockerfile, "Server source Dockerfile")
+    identifier = work / "center-image"
+    subprocess.run(["docker", "build", "--iidfile", str(identifier), "-f", str(dockerfile), str(DEPLOY.parents[1])],
+                   check=True)
+    center = _image_id(identifier.read_text(encoding="ascii").strip())
+    tag = references["center"]
+    # Different Compose projects can use the same local image tag.
+    with _lock("source." + hashlib.sha256(tag.encode()).hexdigest()):
+        existing = _local_image_id(tag)
+        if existing is not None and existing != center:
+            raise ValueError("the Server image tag already names a different image; set DSS_CENTER_IMAGE to a new tag")
+        if existing is None:
+            subprocess.run(["docker", "image", "tag", center, tag], check=True)
+    ingress = _local_image_id(references["ingress"])
+    if ingress is None:
+        subprocess.run(["docker", "pull", references["ingress"]], check=True)
+        ingress = _image_id(references["ingress"])
+    return {"center": center, "ingress": ingress}
+
+
 class Deployment:
     def __init__(self, project, environment, overlay, bundle):
         self.bundle = bundle.resolve(strict=True)
@@ -130,9 +159,10 @@ class Deployment:
         self.references = {role: self.configuration["services"][role]["image"] for role in ("center", "ingress")}
         _ingress_inputs(self.configuration["services"]["ingress"], self.bundle)
 
-    def freeze(self, path, *, resolve_images=True):
+    def freeze(self, path, *, resolve_images=True, identities=None):
         if resolve_images:
-            self.identities = {role: _image_id(reference) for role, reference in self.references.items()}
+            self.identities = (identities if identities is not None
+                               else {role: _image_id(reference) for role, reference in self.references.items()})
             for role, identity in self.identities.items():
                 self.configuration["services"][role]["image"] = identity
                 self.configuration["services"][role]["pull_policy"] = "never"
@@ -201,7 +231,9 @@ def _parser():
         command.add_argument("--bundle", type=Path, default=DEPLOY)
         command.add_argument("--overlay", type=Path)
         command.add_argument("--preview", action="store_true")
-        if action == "upgrade":
+        if action == "install":
+            command.add_argument("--from-source", action="store_true", help="build the Server image for initial installation")
+        elif action == "upgrade":
             command.add_argument("--previous-env-file", required=True, type=Path)
             command.add_argument("--previous-bundle", type=Path)
     return parser
@@ -223,7 +255,10 @@ def main(argv=None):
             return 0
         with _lock(args.project), TemporaryDirectory(prefix="dss-compose-") as directory:
             work = Path(directory)
-            deployment.freeze(work / "release.json", resolve_images=args.action != "uninstall")
+            identities = None
+            if args.action == "install" and args.from_source and deployment.installed_release() is None:
+                identities = _build_source_images(deployment.references, work)
+            deployment.freeze(work / "release.json", resolve_images=args.action != "uninstall", identities=identities)
             if previous:
                 previous.freeze(work / "previous.json")
             if args.action == "install":

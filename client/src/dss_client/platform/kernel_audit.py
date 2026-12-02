@@ -316,15 +316,16 @@ def _prove_denial(account, lost):
     raise PolicyError("auditd did not record the dedicated account and denied admin socket in one event")
 
 
-def enforce(*, check_only):
+def enforce(*, check_only, locked_gate=None):
+    """Set up or verify audit rules. Supply a gate only while holding its writer lock."""
     if os.getuid() or os.geteuid():
         raise PolicyError("DSS audit setup requires root")
     account = controlled_account()
     require_dedicated_uid(account)
     require_executable(AUDITCTL)
     require_executable(AUSEARCH)
-    gate = PublicationGate()
-    with nullcontext() if check_only else gate.writer():
+    gate = PublicationGate() if locked_gate is None else locked_gate
+    with nullcontext() if check_only or locked_gate is not None else gate.writer():
         if not check_only:
             gate.pause_ticket()
         rules = _release_rules(read_protected_file(TEMPLATE, 4096), account.pw_uid, platform.machine())

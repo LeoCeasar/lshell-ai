@@ -16,6 +16,38 @@ def activate(monkeypatch):
     return importlib.import_module("activate")
 
 
+def test_activation_can_configure_prerequisites_in_order(activate, monkeypatch):
+    calls = []
+    gate = object()
+    monkeypatch.setattr(activate, "systemctl", lambda *args: calls.append(args))
+    monkeypatch.setattr(activate.kernel_apparmor, "enforce", lambda **args: calls.append(("AppArmor", args)))
+    monkeypatch.setattr(activate.kernel_audit, "enforce", lambda **args: calls.append(("audit", args)))
+    activate._configure_platform(gate)
+    assert calls == [
+        ("start", "auditd.service"),
+        ("AppArmor", {"check_only": False, "locked_gate": gate}),
+        ("audit", {"check_only": False, "locked_gate": gate}),
+        ("start", "dss-network.service"),
+    ]
+
+
+@pytest.mark.parametrize("module_name", ["kernel_apparmor", "kernel_audit"])
+def test_platform_install_uses_the_pause_ticket_of_an_existing_writer(module_name, monkeypatch):
+    module = importlib.import_module("dss_client.platform." + module_name)
+    monkeypatch.setattr(module.os, "getuid", lambda: 0)
+    monkeypatch.setattr(module.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(module, "require_executable", lambda _path: None)
+    monkeypatch.setattr(module, "controlled_account", lambda: object())
+    monkeypatch.setattr(module, "require_dedicated_uid", lambda _account: None)
+
+    def require_paused():
+        raise PolicyError("the policy is not paused")
+
+    gate = SimpleNamespace(pause_ticket=require_paused)
+    with pytest.raises(PolicyError, match="not paused"):
+        module.enforce(check_only=False, locked_gate=gate)
+
+
 def test_status_probe_requires_verified_generation_and_disabled_authorization(activate):
     result = {"broker": True, "mode": "standalone", "policy_available": True,
               "policy_generation": 7, "authorization": "disabled"}
@@ -40,6 +72,7 @@ def test_ssh_probe_uses_the_specified_authentication_method_exclusively(activate
     assert ("PreferredAuthentications=password" if password else "PreferredAuthentications=publickey") in argv
     assert ("PubkeyAuthentication=no" if password else "PasswordAuthentication=no") in argv
     assert ("DSS_SSH_PASSWORD_FILE" in options["env"]) is password
+    assert "ConnectTimeout=5" in argv and options["timeout"] == 30
 
 
 def test_denial_evidence_is_scoped_to_the_current_boot(activate, monkeypatch):

@@ -3,24 +3,21 @@
 [简体中文](README.zh-CN.md)
 
 Control which commands AI agents can run over SSH. The Client checks each command against the active policy.
-The Server provides central policy management, approvals, and audit records. The Client can also run in standalone mode.
+The Server provides central policy management, approvals, and audit records.
+
+Install only the Client for standalone mode.
 
 ## Install the Client
 
 Use Ubuntu 24.04 with the default OpenSSH systemd service. Keep a separate administrator SSH session open.
 Use `devops` only for controlled access. Give this account no sudo rights or direct access to the Docker socket.
 
-Run these commands as root from a protected checkout of this repository.
+Run these commands as root from a root-owned checkout of this repository.
 
 ```sh
 apt-get update
 apt-get install apparmor auditd at cron dbus-user-session libpam-systemd \
   libseccomp2 nftables openssh-server polkitd python3-pip python3-venv sudo
-
-build_dir=$(mktemp -d /root/dss-build.XXXXXXXX)
-python3 -m venv "$build_dir/venv"
-"$build_dir/venv/bin/python" -m pip wheel --wheel-dir "$build_dir/wheels" . ./shared ./client
-(cd "$build_dir/wheels" && sha256sum *.whl > SHA256SUMS)
 ```
 
 Replace `192.0.2.10` with the SSH source address that the Client host sees.
@@ -28,7 +25,7 @@ Replace `operator` with the name of your separate administrator account.
 Keep the loopback entry for the activation test.
 
 ```sh
-client/deploy/install-client.sh --prepare --wheelhouse "$build_dir/wheels" \
+client/deploy/install-client.sh --prepare --from-source \
   --source 192.0.2.10/32 --source 127.0.0.1/32 --ssh-control-user operator
 ```
 
@@ -41,11 +38,7 @@ Put the verified SSH host key in `/root/dss-probes/known_hosts` under the name `
 Activate the Client.
 
 ```sh
-systemctl start auditd.service
-/opt/dss/bin/dss-apparmor --install
-/opt/dss/bin/dss-kernel-audit --install
-systemctl start dss-network.service
-/opt/dss/share/dss/deploy/activate-client.sh \
+/opt/dss/share/dss/deploy/activate-client.sh --configure-platform \
   --probe-host 127.0.0.1 --probe-source 127.0.0.1 --denied-source 127.0.0.2 \
   --known-hosts /root/dss-probes/known_hosts --devops-key /root/dss-probes/devops \
   --control-user operator --control-key /root/dss-probes/operator
@@ -62,14 +55,12 @@ ssh devops@client.example.com '/opt/dss/bin/dssctl status'
 Use Docker Compose and Python 3. Run these commands from a protected checkout.
 
 ```sh
-docker build -f server/deploy/Dockerfile -t dss-center:local .
-docker pull nginx:stable-alpine
 cp server/deploy/center.env.example center.env
 cp server/deploy/management.sources.example management.sources
 ```
 
-Set `DSS_CENTER_IMAGE` to `dss-center:local` in `center.env`.
-Set `DSS_WEB_ORIGIN` to the external HTTPS URL. Set `DSS_BIND_ADDRESS` to the Server address that the Clients can reach.
+In `center.env`, set `DSS_WEB_ORIGIN` to the external HTTPS URL.
+Set `DSS_BIND_ADDRESS` to the Server address that the Clients can reach.
 Set `DSS_MANAGEMENT_SOURCES` to the absolute path of `management.sources`.
 Put the allowed management networks in that file. Use one network per line in the format `192.0.2.0/24 1;`.
 
@@ -85,7 +76,7 @@ Set the center volume owner to UID `101`. Set its mode to `0700`. Set the center
 See the [operations guide](docs/runbooks/dss-operations.md#中心部署准备) for the volume requirements.
 
 ```sh
-server/deploy/install-server.sh --project dss-center --env-file center.env
+server/deploy/install-server.sh --from-source --project dss-center --env-file center.env
 docker compose -p dss-center --env-file center.env -f server/deploy/compose.yaml \
   exec center dss-server create-admin operator
 docker compose -p dss-center --env-file center.env -f server/deploy/compose.yaml \

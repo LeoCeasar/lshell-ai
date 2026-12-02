@@ -78,6 +78,38 @@ def _release_identity(wheelhouse):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def _source_wheelhouse():
+    """Retain the verified wheelhouse so an interrupted installation can resume."""
+    checkout = Path(__file__).resolve().parents[2]
+    wheelhouse = STATE / "source-wheelhouse"
+    with install_lock(STATE):
+        if os.path.lexists(STATE / RETIREMENT):
+            raise ValueError("Client retirement is in progress or complete")
+        if os.path.lexists(wheelhouse):
+            return wheelhouse
+        if saved_cutover(STATE) is not None:
+            raise ValueError("use --wheelhouse with the original wheels to resume this Client installation")
+        preflight._protected_directories(checkout, os.geteuid())
+        with TemporaryDirectory(prefix=".source-", dir=STATE) as directory:
+            staged = Path(directory) / "wheels"
+            print("Building Client wheels from source.", flush=True)
+            _command("/usr/bin/python3", "-I", "-B", "-m", "pip", "wheel", "--no-input",
+                     "--disable-pip-version-check", "--wheel-dir", staged,
+                     checkout, checkout / "shared", checkout / "client",
+                     timeout=600, env={**os.environ, **preflight._ENV})
+            checksums = []
+            for wheel in sorted(staged.glob("*.whl")):
+                with preflight._protected_file(wheel, os.geteuid()) as stream:
+                    checksums.append(f"{hashlib.file_digest(stream, 'sha256').hexdigest()}  {wheel.name}\n")
+                    os.fsync(stream.fileno())
+            new_file(staged / "SHA256SUMS", "".join(checksums).encode("ascii"), mode=0o600)
+            preflight.resolve_wheelhouse(preflight.inspect_wheels(staged))
+            staged.rename(wheelhouse)
+            _sync_directory(STATE)
+    print(f"Client wheels saved in {wheelhouse}.", flush=True)
+    return wheelhouse
+
+
 def _directory(path):
     preflight._protected_directories(path.parent, os.geteuid())
     path.mkdir(mode=0o755, exist_ok=True)
@@ -294,10 +326,16 @@ def prepare(args):
 
 
 def main(argv=None):
-    args = preflight.deployment_parser().parse_args(argv)
+    parser = preflight.deployment_parser()
+    args = parser.parse_args(argv)
     if args.preview:
+        if args.from_source:
+            parser.error("--from-source requires --prepare")
         return preflight.preview(args)
     try:
+        if args.from_source:
+            preflight.deployment_inputs(args)
+            args.wheelhouse = _source_wheelhouse()
         prepare(args)
     except (BadZipFile, KeyError, OSError, ValueError, subprocess.TimeoutExpired) as error:
         print(f"dss-client install: {error}", file=sys.stderr)

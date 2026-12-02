@@ -203,9 +203,9 @@ def inspect_wheels(directory, *, owner=0):
     return wheels
 
 
-def _run(program, *args, env=None, **options):
+def _run(program, *args, env=None, timeout=10, **options):
     return subprocess.run([str(program), *map(str, args)], capture_output=True, text=True,
-                          timeout=10, env=_ENV if env is None else env, **options)
+                          timeout=timeout, env=_ENV if env is None else env, **options)
 
 
 def _sshd(*args):
@@ -363,7 +363,7 @@ def resolve_wheelhouse(wheels):
     with TemporaryDirectory(prefix="dss-wheel-preview-") as target:
         result = _run("/usr/bin/python3", "-I", "-B", "-m", "pip", "--isolated", "install", "--dry-run", "--ignore-installed",
                       "--target", target, "--no-index", "--no-input", "--no-cache-dir", "--disable-pip-version-check", *wheels,
-                      env={**_ENV, "PIP_CONFIG_FILE": os.devnull})
+                      env={**_ENV, "PIP_CONFIG_FILE": os.devnull}, timeout=60)
     if result.returncode:
         raise ValueError("cannot resolve the Client wheelhouse offline: " + result.stderr.strip())
 
@@ -385,7 +385,10 @@ def deployment_parser(flag=None):
     else:
         parser.add_argument(flag, action="store_true", required=True)
     parser.add_argument("--user", default="devops", choices=("devops",))
-    parser.add_argument("--wheelhouse", type=Path, required=True)
+    artifacts = parser.add_mutually_exclusive_group(required=True)
+    artifacts.add_argument("--wheelhouse", type=Path)
+    if flag is None:
+        artifacts.add_argument("--from-source", action="store_true", help="build or reuse the local source wheelhouse")
     parser.add_argument("--source", action="append", help="approved SSH source CIDR, repeat as needed")
     parser.add_argument("--allow-password", action="store_true")
     parser.add_argument("--ssh-control-user", action="append", default=[])
