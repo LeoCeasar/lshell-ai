@@ -97,7 +97,7 @@ _GUEST += _RELEASE_INTERRUPTION + r'''
 interrupted = run("/usr/bin/python3", "-I", "-B", "-c", controller, check=False)
 assert interrupted.returncode == 1 and "live mode selection 76" in interrupted.stderr, interrupted.stderr
 assert_hold()
-assert b":0600 :devops" in tmpfiles.read_bytes()
+assert b"# DSS shell log mode 0600" in tmpfiles.read_bytes()
 apply_policy()
 assert stat.S_IMODE(log.stat().st_mode) == 0o640
 

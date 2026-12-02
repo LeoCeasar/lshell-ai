@@ -83,7 +83,7 @@ RUN cp -a /src/client /src/network-client \
 
 RUN cp -a /src/client /src/tmpfiles-client \
     && sed -i 's/^version = "0.1.1"/version = "0.1.7"/' /src/tmpfiles-client/pyproject.toml \
-    && sed -i 's/:0640 :devops/:0600 :devops/' /src/tmpfiles-client/security/tmpfiles/dss.conf \
+    && sed -i 's/DSS shell log mode 0640/DSS shell log mode 0600/' /src/tmpfiles-client/security/tmpfiles/dss.conf \
     && mkdir /tmpfiles-candidate && cp /candidate/*.whl /tmpfiles-candidate/ \
     && rm /tmpfiles-candidate/dss_client-*.whl \
     && python3 -m pip wheel --disable-pip-version-check --no-build-isolation --no-index --no-deps \

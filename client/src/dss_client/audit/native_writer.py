@@ -12,7 +12,7 @@ from dss_shared.policy import PolicyError
 
 from dss_client.broker.transport import kernel_credentials
 from dss_client.native_guard.runner import Capture, _linux_no_new_privileges
-from dss_client.native_guard.service import _socket_from_supervisor
+from dss_client.broker.socket_server import socket_from_supervisor
 from dss_client.platform.kernel_apparmor import _require_live, live_profile
 from dss_client.platform.native_apparmor import verified_profiles
 from dss_client.platform.session_apparmor import REQUEST_PROFILE
@@ -128,7 +128,7 @@ def _serve():
 
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
-    with _socket_from_supervisor(NATIVE_AUDIT_SOCKET) as listener:
+    with socket_from_supervisor(NATIVE_AUDIT_SOCKET) as listener:
         listener.settimeout(0.25)
         while not stopped:
             try:

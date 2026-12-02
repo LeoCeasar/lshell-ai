@@ -52,7 +52,7 @@ if mark.exists():
     proof = json.loads(mark.read_bytes())
     assert proof["boot"] != boot_id
     check_gate(held=True)
-    assert b":0600 :devops" in tmpfiles.read_bytes()
+    assert b"# DSS shell log mode 0600" in tmpfiles.read_bytes()
     check_log(proof, mode=0o640)
     run(upgrade, "--wheelhouse", wheelhouse)
     check_gate(held=False)
@@ -79,7 +79,7 @@ proof = {"boot": boot_id, "log_inode": log.stat().st_ino, "owner": owner.read_te
 ''' + _RELEASE_INTERRUPTION + r'''
 interrupted = run("/usr/bin/python3", "-I", "-B", "-c", controller, status=1)
 assert "live mode selection 76" in interrupted.stderr, interrupted.stderr
-assert b":0600 :devops" in tmpfiles.read_bytes()
+assert b"# DSS shell log mode 0600" in tmpfiles.read_bytes()
 check_gate(held=True)
 check_log(proof, mode=0o640)
 mark.write_text(json.dumps(proof))

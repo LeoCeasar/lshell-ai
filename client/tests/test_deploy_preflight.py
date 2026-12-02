@@ -222,5 +222,14 @@ def test_offline_resolution_has_its_own_bounded_timeout(preflight, tmp_path, mon
     monkeypatch.setattr(preflight.subprocess, "run", run)
     preflight.resolve_wheelhouse([path])
     preflight._run(preflight.SSHD, "-t")
-    assert "--no-index" in calls[0][0] and "--dry-run" in calls[0][0]
+    assert "download" in calls[0][0] and "--no-index" in calls[0][0] and "--only-binary=:all:" in calls[0][0]
     assert [timeout for _args, timeout in calls] == [60, 10]
+
+
+def test_installation_digest_works_without_python311_file_digest(preflight, monkeypatch, tmp_path):
+    monkeypatch.delattr(preflight.hashlib, "file_digest", raising=False)
+    wheel = tmp_path / "example.whl"
+    data = b"wheel contents" * 100000
+    wheel.write_bytes(data)
+    with wheel.open("rb") as stream:
+        assert preflight.file_sha256(stream) == hashlib.sha256(data).hexdigest()

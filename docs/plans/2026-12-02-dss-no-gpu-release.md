@@ -28,9 +28,9 @@
 
 ## Ubuntu 22.04 兼容验收
 
-当前安装器保留 Ubuntu 24.04 的平台检查。Ubuntu 22.04 支持需要继续以独立管理员 root 进行安装，并复用现有账号、SSH 和开机准入检查。实现顺序如下。
+Ubuntu 22.04 使用系统 Python 3.10 和默认的 OpenSSH `ssh.service`。Ubuntu 24.04 使用系统 Python 3.12。独立管理员以 root 安装 Client。验收沿用现有的账号隔离、SSH 和开机准入要求。
 
 1. 用官方 Ubuntu 22.04 镜像确认默认 Python、OpenSSH、systemd 与 AppArmor 版本，运行当前预检，并只编译三份 AppArmor 策略记录差异。
-2. 为 22.04 提供 Python 3.10 的离线 wheel、兼容的文件校验和固定执行器，验证默认 OpenSSH 单元及 PAM 切换。Jammy 的 AppArmor 3.0.4 缺少 `abi/4.0`，也无法解析现行的 `attach_disconnected.path`。适配后须在实际内核上证明等效的执行、文件和 Unix Socket 隔离。安装失败时受控准入保持关闭。
+2. 为 Python 3.10 构建离线 wheel，验证文件校验、离线依赖解析、默认 SSH 单元及 PAM 切换。Jammy 使用 AppArmor ABI 3.0 和 systemd 管理的 Broker Socket。核对编译策略与内核导出的策略摘要，以及实际执行、文件和 Unix Socket 隔离。安装失败时受控准入保持关闭。
 3. 在 Ubuntu 22.04 amd64 来宾机复跑预览、激活、同会话逐命令检查、原生执行、管理 SSH、重启、升级、回滚和紧急停用。在 Ubuntu 24.04 复跑相同基线，两个平台制品各自固定。
-4. 平台回归和目标站点验收通过后，开放经验证的 Ubuntu 22.04 安装入口，并将该平台纳入发布矩阵。L20 正式切换仍需使用实际管理员通道和目标环境证据。
+4. 按[发布验收记录](../verification/dss-release.md#2026-12-02-ubuntu-2204-兼容验收)汇总两个平台的证据。L20 正式切换仍需使用实际管理员通道和目标环境证据。

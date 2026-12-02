@@ -207,6 +207,7 @@ def test_an_unverified_install_does_not_publish_persistent_rules(monkeypatch, fa
                         lambda *_args: audit._serialize(audit.expected_rules("@UID@", "aarch64")))
     monkeypatch.setattr(audit, "_audit_status", lambda: 0)
     monkeypatch.setattr(audit, "_list_rules", lambda: live.copy())
+    monkeypatch.setattr(audit, "_site_rule_lines", lambda: [])
 
     def missing(_content):
         raise FileNotFoundError

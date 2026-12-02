@@ -67,6 +67,7 @@ where = ["src"]
     "security/systemd/dss-audit-rotate@.service",
     "security/systemd/dss-audit-rotate@.timer",
     "security/systemd/dss-broker.service",
+    "security/systemd/dss-broker.socket",
     "security/systemd/dss-client.target",
     "security/systemd/dss-guard.service",
     "security/systemd/dss-guard.socket",

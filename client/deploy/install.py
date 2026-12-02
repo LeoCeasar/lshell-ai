@@ -75,7 +75,20 @@ def _include_hashes(files):
 
 def _release_identity(wheelhouse):
     with preflight._protected_file(wheelhouse / "SHA256SUMS", os.geteuid()) as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
+        return preflight.file_sha256(stream)
+
+
+def _source_build_python(directory):
+    system_python = "/usr/bin/python3"
+    if sys.version_info[:2] != (3, 10):
+        return system_python
+    # Jammy's pip cannot resolve the current setuptools metadata for local projects.
+    build = directory / "build"
+    _command(system_python, "-I", "-B", "-m", "venv", build, timeout=60)
+    python = build / "bin/python"
+    _command(python, "-I", "-B", "-m", "pip", "install", "--only-binary=:all:", "--no-input",
+             "--disable-pip-version-check", "pip>=23", timeout=120, env={**os.environ, **preflight._ENV})
+    return python
 
 
 def _source_wheelhouse():
@@ -93,14 +106,14 @@ def _source_wheelhouse():
         with TemporaryDirectory(prefix=".source-", dir=STATE) as directory:
             staged = Path(directory) / "wheels"
             print("Building Client wheels from source.", flush=True)
-            _command("/usr/bin/python3", "-I", "-B", "-m", "pip", "wheel", "--no-input",
+            _command(_source_build_python(Path(directory)), "-I", "-B", "-m", "pip", "wheel", "--no-input",
                      "--disable-pip-version-check", "--wheel-dir", staged,
                      checkout, checkout / "shared", checkout / "client",
                      timeout=600, env={**os.environ, **preflight._ENV})
             checksums = []
             for wheel in sorted(staged.glob("*.whl")):
                 with preflight._protected_file(wheel, os.geteuid()) as stream:
-                    checksums.append(f"{hashlib.file_digest(stream, 'sha256').hexdigest()}  {wheel.name}\n")
+                    checksums.append(f"{preflight.file_sha256(stream)}  {wheel.name}\n")
                     os.fsync(stream.fileno())
             new_file(staged / "SHA256SUMS", "".join(checksums).encode("ascii"), mode=0o600)
             preflight.resolve_wheelhouse(preflight.inspect_wheels(staged))

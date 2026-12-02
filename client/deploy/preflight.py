@@ -171,6 +171,13 @@ def _protected_file(path, owner):
     return stream
 
 
+def file_sha256(stream):
+    digest = hashlib.sha256()
+    for chunk in iter(lambda: stream.read(1048576), b""):
+        digest.update(chunk)
+    return digest.hexdigest()
+
+
 def inspect_wheels(directory, *, owner=0):
     _protected_directories(directory, owner)
     supplied = {}
@@ -197,7 +204,7 @@ def inspect_wheels(directory, *, owner=0):
     for filename in sorted(supplied):
         path = directory / filename
         with _protected_file(path, owner) as stream:
-            if hashlib.file_digest(stream, "sha256").hexdigest() != supplied[filename]:
+            if file_sha256(stream) != supplied[filename]:
                 raise ValueError(f"release wheel checksum mismatch: {filename}")
         wheels.append(path)
     return wheels
@@ -361,8 +368,8 @@ def resolve_wheelhouse(wheels):
             if any("@" in field for field in BytesHeaderParser().parsebytes(contents).get_all("Requires-Dist", [])):
                 raise ValueError(f"direct dependency source is forbidden in {wheel.name}")
     with TemporaryDirectory(prefix="dss-wheel-preview-") as target:
-        result = _run("/usr/bin/python3", "-I", "-B", "-m", "pip", "--isolated", "install", "--dry-run", "--ignore-installed",
-                      "--target", target, "--no-index", "--no-input", "--no-cache-dir", "--disable-pip-version-check", *wheels,
+        result = _run("/usr/bin/python3", "-I", "-B", "-m", "pip", "--isolated", "download", "--dest", target,
+                      "--only-binary=:all:", "--no-index", "--no-input", "--no-cache-dir", "--disable-pip-version-check", *wheels,
                       env={**_ENV, "PIP_CONFIG_FILE": os.devnull}, timeout=60)
     if result.returncode:
         raise ValueError("cannot resolve the Client wheelhouse offline: " + result.stderr.strip())
@@ -372,8 +379,12 @@ def _require_platform():
     if sys.platform != "linux" or os.geteuid() != 0 or os.getuid() != 0:
         raise ValueError("Client deployment requires root on a supported Linux host")
     release = dict(line.split("=", 1) for line in Path("/etc/os-release").read_text().splitlines() if "=" in line)
-    if release.get("ID", "").strip('"') != "ubuntu" or release.get("VERSION_ID", "").strip('"') != "24.04":
-        raise ValueError("the current Client release targets Ubuntu 24.04")
+    version = release.get("VERSION_ID", "").strip('"')
+    python = {"22.04": (3, 10), "24.04": (3, 12)}.get(version)
+    if release.get("ID", "").strip('"') != "ubuntu" or python is None:
+        raise ValueError("the current Client release targets Ubuntu 22.04 and 24.04")
+    if sys.version_info[:2] != python:
+        raise ValueError(f"Client deployment requires the Ubuntu {version} system Python {python[0]}.{python[1]}")
 
 
 def deployment_parser(flag=None):

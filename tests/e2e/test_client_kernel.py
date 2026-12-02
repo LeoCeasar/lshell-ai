@@ -12,6 +12,7 @@ pytestmark = pytest.mark.skipif(not IMAGE, reason="set DSS_T10_KERNEL_IMAGE to t
 GUEST_COMMON = r"""
 import os
 from pathlib import Path
+from platform import freedesktop_os_release
 import pwd
 import stat
 import subprocess
@@ -63,8 +64,12 @@ run("/usr/bin/ssh-keygen", "-A")
 run("/usr/bin/ssh-keygen", "-q", "-t", "ed25519", "-f", "/run/dss-kernel-fixture-key", "-N", "")
 for name in ("root", "aiops"):
     key_for(name)
-run("/usr/bin/systemctl", "stop", "ssh.service")
-run("/usr/bin/systemctl", "start", "ssh.socket")
+if freedesktop_os_release()["VERSION_ID"] == "22.04":
+    run("/usr/bin/systemctl", "stop", "ssh.socket")
+    run("/usr/bin/systemctl", "start", "ssh.service")
+else:
+    run("/usr/bin/systemctl", "stop", "ssh.service")
+    run("/usr/bin/systemctl", "start", "ssh.socket")
 run("/src/client/deploy/install-client.sh", "--prepare", "--wheelhouse", "/wheelhouse",
     "--source", "127.0.0.1/32", "--ssh-control-user", "aiops")
 print("DSS_KERNEL_INSTALL_PREPARED", flush=True)

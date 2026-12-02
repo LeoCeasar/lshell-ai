@@ -28,11 +28,21 @@ def manager(monkeypatch, tmp_path):
 ])
 def test_manager_refuses_an_existing_custom_identity(manager, monkeypatch, changes):
     unit = "user@1234.service"
-    stock = {"Id": unit, "Names": unit, "FragmentPath": manager._STOCK_TEMPLATE,
+    stock = {"Id": unit, "Names": unit, "FragmentPath": "/usr/lib/systemd/system/user@.service",
              "LoadState": "loaded", "ActiveState": "inactive", "MainPID": "0"}
     monkeypatch.setattr(manager, "_unit_fields", lambda *args: stock | changes)
     with pytest.raises(ValueError, match="systemd user"):
         manager._manager_status(unit)
+
+
+@pytest.mark.parametrize("prefix", ["/lib", "/usr/lib"])
+def test_manager_accepts_the_stock_ubuntu_template(manager, monkeypatch, prefix):
+    unit = "user@1234.service"
+    fragment = f"{prefix}/systemd/system/user@.service"
+    stock = {"Id": unit, "Names": unit, "FragmentPath": fragment, "DropInPaths": f"{fragment}.d/timeout.conf",
+             "LoadState": "loaded", "ActiveState": "inactive", "MainPID": "0"}
+    monkeypatch.setattr(manager, "_unit_fields", lambda *_args: stock)
+    assert manager._manager_status(unit) == stock
 
 
 def test_login_policy_cannot_publish_changes_to_other_accounts(manager):

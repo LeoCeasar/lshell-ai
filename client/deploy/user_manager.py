@@ -16,8 +16,9 @@ SYSTEM_UNITS = Path("/etc/systemd/system")
 LINGER = Path("/var/lib/systemd/linger/devops")
 BUS_POLICY = Path("/etc/dbus-1/system.d/dss-devops-login.conf")
 JOURNAL = "user-manager-cutover.json"
-_STOCK_TEMPLATE = "/usr/lib/systemd/system/user@.service"
-_STOCK_DROPINS = {f"{_STOCK_TEMPLATE}.d/{name}" for name in ("10-login-barrier.conf", "timeout.conf")}
+_STOCK_TEMPLATES = {"/lib/systemd/system/user@.service", "/usr/lib/systemd/system/user@.service"}
+_STOCK_DROPINS = {f"{template}.d/{name}" for template in _STOCK_TEMPLATES
+                  for name in ("10-login-barrier.conf", "timeout.conf")}
 _STOP_HOOKS = ("ExecStop", "ExecStopPost", "PropagatesStopTo", "ConsistsOf", "RequiredBy", "BoundBy")
 _POLICY = b'''<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
  "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
@@ -98,7 +99,7 @@ def _manager_status(unit):
     if (set(status.get("DropInPaths", "").split()) - _STOCK_DROPINS
             or any(status.get(name) for name in _STOP_HOOKS)):
         raise ValueError("the dedicated systemd user manager has unsupported stop behavior or local overrides")
-    if status.get("LoadState") == "loaded" and status.get("FragmentPath") == _STOCK_TEMPLATE:
+    if status.get("LoadState") == "loaded" and status.get("FragmentPath") in _STOCK_TEMPLATES:
         return status
     if (status.get("LoadState") == "masked" and _masked(SYSTEM_UNITS / unit)
             and status.get("FragmentPath") in (str(SYSTEM_UNITS / unit), "/dev/null")):

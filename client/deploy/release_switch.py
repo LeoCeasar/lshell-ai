@@ -115,7 +115,7 @@ def program_fingerprint(root):
         elif stat.S_ISREG(info.st_mode):
             with preflight._protected_file(path, 0) as stream:
                 opened = os.fstat(stream.fileno())
-                payload = hashlib.file_digest(stream, "sha256").hexdigest()
+                payload = preflight.file_sha256(stream)
                 finished = os.fstat(stream.fileno())
                 fields = ("st_ino", "st_dev", "st_size", "st_mtime_ns", "st_ctime_ns", "st_mode")
                 if any(getattr(info, field) != getattr(opened, field) or getattr(opened, field) != getattr(finished, field)

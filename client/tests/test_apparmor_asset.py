@@ -203,6 +203,7 @@ def test_live_rule_exchange_retries_a_failed_reload_and_reverses(asset, tmp_path
 
     from dss_client.platform import kernel_apparmor
 
+    monkeypatch.setattr(kernel_apparmor, "_jammy", lambda: False)
     module, profile, state = asset
     header = (b"abi <abi/4.0>,\n\nprofile dss-login /opt/dss/bin/dss-shell "
               b"flags=(attach_disconnected, attach_disconnected.path=/dss-apparmor-disconnected) {\n")
@@ -258,6 +259,7 @@ def test_live_rule_exchange_retries_a_failed_reload_and_reverses(asset, tmp_path
 def test_release_precheck_rejects_a_different_apparmor_scope(change, asset, tmp_path, monkeypatch):
     from dss_client.platform import kernel_apparmor
 
+    monkeypatch.setattr(kernel_apparmor, "_jammy", lambda: False)
     module, profile, state = asset
     previous, offered = tmp_path / "current", tmp_path / "candidate"
     baseline = (b"abi <abi/4.0>,\n\nprofile dss-login /opt/dss/bin/dss-shell "

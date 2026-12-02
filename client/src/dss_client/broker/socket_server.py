@@ -14,6 +14,7 @@ from threading import BoundedSemaphore
 from time import monotonic
 from typing import Callable
 
+from dss_shared.policy import PolicyError
 from dss_shared.protocol import MAX_FRAME_BYTES, ProtocolError, Request, Response, decode_request, encode_frame
 
 from dss_client.policy.snapshot import require_root_directories
@@ -162,6 +163,22 @@ def bound_listener(path: Path, *, group: int, admin: bool = False):
                 path.unlink()
         except FileNotFoundError:
             pass
+
+
+def socket_from_supervisor(path: Path):
+    if os.environ.get("LISTEN_PID") != str(os.getpid()) or os.environ.get("LISTEN_FDS") != "1":
+        raise PolicyError("service requires one socket from its supervisor")
+    listener = socket.socket(fileno=3)
+    try:
+        if (listener.family != socket.AF_UNIX or listener.type != socket.SOCK_STREAM
+                or listener.getsockname() != str(path)
+                or not listener.getsockopt(socket.SOL_SOCKET, socket.SO_ACCEPTCONN)):
+            raise PolicyError("service received the wrong listening socket")
+        listener.set_inheritable(False)
+        return listener
+    except BaseException:
+        listener.close()
+        raise
 
 
 def serve(listener, endpoint, stop, *, workers=3):

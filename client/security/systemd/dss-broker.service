@@ -7,6 +7,8 @@ After=dss-runtime.service
 [Service]
 Type=exec
 ExecStart=/opt/dss/bin/dss-broker
+Sockets=dss-broker.socket
+Environment=DSS_BROKER_SUPERVISED=1
 User=root
 Group=root
 UMask=0077

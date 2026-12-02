@@ -15,7 +15,7 @@ from dss_shared.protocol import Request, Response
 from dss_client.broker.socket_server import Endpoint, serve
 from dss_client.broker.transport import request_once
 from dss_client.native_guard.runner import _linux_no_new_privileges
-from dss_client.native_guard.service import _socket_from_supervisor
+from dss_client.broker.socket_server import socket_from_supervisor
 from dss_client.policy.gate import PublicationGate
 from dss_client.policy.snapshot import (
     ACTIVATED_POLICY, load_activated_snapshot, read_approved_manifest, read_protected_file,
@@ -114,6 +114,6 @@ def main():
     stop = Event()
     signal.signal(signal.SIGTERM, lambda _sig, _frame: stop.set())
     signal.signal(signal.SIGINT, lambda _sig, _frame: stop.set())
-    with _socket_from_supervisor(HEALTH_SOCKET) as listener:
+    with socket_from_supervisor(HEALTH_SOCKET) as listener:
         serve(listener, endpoint, stop)
     return 0

@@ -194,6 +194,14 @@ raise SystemExit(activate.main())
     assert activated.read_bytes() == requirement.read_bytes()
     status("OK")
     check_existing(b"alive-after-activation\n")
+    interactive = subprocess.run(
+        ("/usr/bin/ssh", "-F", "/dev/null", "-tt", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
+         "-o", f"UserKnownHostsFile={known}", "-o", "HostKeyAlias=dss-client-activation", "-i", key, "devops@127.0.0.1"),
+        input="/opt/dss/bin/dssctl status\n/usr/bin/id -un\n/opt/dss/bin/dssctl status\nexit\n",
+        capture_output=True, text=True, timeout=30,
+    )
+    assert interactive.returncode == 0, (interactive.stdout, interactive.stderr)
+    assert interactive.stdout.count('"policy_available":true') == 2 and "forbidden" in interactive.stdout
     run(activate, *correct)
     assert ssh_config.read_bytes() != hold
 finally:

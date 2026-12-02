@@ -29,7 +29,7 @@ _DIRECT = (
     "dss-guard.service", "dss-guard.socket", "dss-http.service", "dss-http.socket",
     "dss-network.service", "dss-runtime.service",
 )
-_NATIVE_UNITS = ("dss-native-audit.service", "dss-native-audit.socket")
+_COMPANION_UNITS = ("dss-native-audit.service", "dss-native-audit.socket", "dss-broker.socket")
 _ROTATION = tuple(f"dss-audit-rotate@{user}.{kind}" for user in ("root", "dss-guard") for kind in ("timer", "service"))
 UNITS = _DIRECT + _ROTATION
 _FILES = _DIRECT + ("dss-audit-rotate@.service", "dss-audit-rotate@.timer")
@@ -107,7 +107,7 @@ def verify_unit(name, fragment, fields, *, stopped, mask=None, allow_invalid=Fal
               and fields.get("FragmentPath") in ("", "/dev/null", str(mask)))
     invalid = (allow_invalid and stopped and identity and fields.get("LoadState") in ("bad-setting", "error")
                and fields.get("FragmentPath") == str(fragment))
-    wanted_by = set(UNITS + _NATIVE_UNITS)
+    wanted_by = set(UNITS + _COMPANION_UNITS)
     if extra_unit(name):
         if (any(fields.get(key) for key in ("WantedBy", *_REVERSE))
                 or (expected and fields.get("UnitFileState") != "static")):
@@ -115,7 +115,7 @@ def verify_unit(name, fragment, fields, *, stopped, mask=None, allow_invalid=Fal
     if name in _ENABLEMENT_TARGETS:
         wanted_by.add(_ENABLEMENT_TARGETS[name])
     if (not (expected or masked or invalid or (stopped and unloaded)) or fields.get("DropInPaths")
-            or any(set(fields.get(key, "").split()) - set(UNITS + _NATIVE_UNITS) for key in _REVERSE)
+            or any(set(fields.get(key, "").split()) - set(UNITS + _COMPANION_UNITS) for key in _REVERSE)
             or set(fields.get("WantedBy", "").split()) - wanted_by
             or (not stopped and fields.get("NeedDaemonReload") != "no")):
         raise ValueError(f"systemd unit or site dependencies differ from the installed Client: {name}")
@@ -169,7 +169,7 @@ def _verify_units(*, stopped, masks=None, allow_invalid=False):
     from ssh_cutover import _unit_fields
 
     optional = set(extra_units(PRODUCT)) | {name for name in (masks or {}) if extra_unit(name)}
-    for name in (*UNITS, *native_units(known=masks or {}), *sorted(optional)):
+    for name in (*UNITS, *companion_units(known=masks or {}), *sorted(optional)):
         verify_unit(name, _fragment(name), _unit_fields(name, *_PROPERTIES), stopped=stopped,
                     mask=None if masks is None else masks.get(name), allow_invalid=allow_invalid)
 
@@ -188,7 +188,7 @@ def _stop_candidates(*, removing, masks=None, allow_invalid=False):
 
     units = []
     optional = set(extra_units(PRODUCT)) | {name for name in (masks or {}) if extra_unit(name)}
-    for name in (*UNITS, *native_units(known=masks or {}), *sorted(optional)):
+    for name in (*UNITS, *companion_units(known=masks or {}), *sorted(optional)):
         fragment = _fragment(name)
         state = _unit_fields(name, *_PROPERTIES)
         stopped = removing and state.get("ActiveState") in ("inactive", "failed")
@@ -203,14 +203,14 @@ def _stop_candidates(*, removing, masks=None, allow_invalid=False):
     return units
 
 
-def native_units(root=PRODUCT, *, known=()):
+def companion_units(root=PRODUCT, *, known=()):
     directory = root / "share/dss/systemd"
-    return tuple(name for name in _NATIVE_UNITS if name in known or (directory / name).is_file())
+    return tuple(name for name in _COMPANION_UNITS if name in known or (directory / name).is_file())
 
 
 def _asset_pairs(root):
     assets = root / "share/dss"
-    units = (*_FILES, *native_units(root), *extra_units(root))
+    units = (*_FILES, *companion_units(root), *extra_units(root))
     return [(assets / "systemd" / name, SYSTEMD / name) for name in units] + [(assets / "tmpfiles/dss.conf", TMPFILES)]
 
 

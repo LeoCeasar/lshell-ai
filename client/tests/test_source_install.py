@@ -33,6 +33,7 @@ def test_source_prepare_uses_the_same_wheels_after_interruption(install, monkeyp
         if len(prepared) == 1:
             raise ValueError("interrupted prepare")
 
+    monkeypatch.setattr(install, "_source_build_python", lambda _directory: "/usr/bin/python3")
     monkeypatch.setattr(install, "_command", build)
     monkeypatch.setattr(install, "prepare", prepare)
     monkeypatch.setattr(install.preflight, "inspect_wheels", lambda _path: None)
@@ -54,6 +55,7 @@ def test_failed_source_build_never_reaches_prepare(install, monkeypatch):
         (output / "partial.whl").touch()
         raise ValueError("build failed")
 
+    monkeypatch.setattr(install, "_source_build_python", lambda _directory: "/usr/bin/python3")
     monkeypatch.setattr(install, "_command", build)
     monkeypatch.setattr(install, "prepare", lambda _args: pytest.fail("prepare ran after a failed build"))
     assert install.main(["--prepare", "--from-source"]) == 1
@@ -61,3 +63,13 @@ def test_failed_source_build_never_reaches_prepare(install, monkeypatch):
     with pytest.raises(SystemExit) as rejected:
         install.main(["--preview", "--from-source"])
     assert rejected.value.code == 2
+
+
+def test_jammy_source_build_uses_private_pip_with_the_system_python(install, monkeypatch, tmp_path):
+    calls = []
+    monkeypatch.setattr(install.sys, "version_info", (3, 10, 12))
+    monkeypatch.setattr(install, "_command", lambda program, *args, **kwargs: calls.append((program, args)))
+    python = install._source_build_python(tmp_path)
+    assert calls[0] == ("/usr/bin/python3", ("-I", "-B", "-m", "venv", tmp_path / "build"))
+    assert python == tmp_path / "build/bin/python"
+    assert calls[1][0] == python and "pip>=23" in calls[1][1]

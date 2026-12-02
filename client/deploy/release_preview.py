@@ -31,6 +31,43 @@ _ERRORS = (KeyError, ValueError, OSError, sqlite3.Error, subprocess.TimeoutExpir
 _SQLITE_LOCK_OFFSET = 1 << 30
 _SQLITE_LOCK_LENGTH = 512
 _SQLITE_COPY_TIMEOUT = 20
+_SANDBOX_EXEC = """
+import ctypes
+import errno
+import os
+import sys
+
+PR_CAPBSET_READ, PR_CAPBSET_DROP = 23, 24
+PR_GET_NO_NEW_PRIVS = 39
+PR_CAP_AMBIENT, PR_CAP_AMBIENT_CLEAR_ALL = 47, 4
+LINUX_CAPABILITY_VERSION_3 = 0x20080522
+
+class CapabilityHeader(ctypes.Structure):
+    _fields_ = [("version", ctypes.c_uint32), ("pid", ctypes.c_int)]
+
+class CapabilityData(ctypes.Structure):
+    _fields_ = [(name, ctypes.c_uint32) for name in ("effective", "permitted", "inheritable")]
+
+libc = ctypes.CDLL(None, use_errno=True)
+prctl = libc.prctl
+prctl.argtypes = (ctypes.c_int, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_ulong)
+if prctl(PR_GET_NO_NEW_PRIVS, 0, 0, 0, 0) != 1:
+    raise SystemExit("candidate sandbox requires no-new-privileges")
+for capability in range(65):
+    present = prctl(PR_CAPBSET_READ, capability, 0, 0, 0)
+    if present == -1 and ctypes.get_errno() == errno.EINVAL and capability > 0:
+        break
+    if capability == 64 or present not in (0, 1):
+        raise SystemExit("candidate sandbox could not enumerate the capability bounding set")
+    if present and prctl(PR_CAPBSET_DROP, capability, 0, 0, 0) != 0:
+        raise SystemExit("candidate sandbox could not drop a bounding capability")
+if prctl(PR_CAP_AMBIENT, PR_CAP_AMBIENT_CLEAR_ALL, 0, 0, 0) != 0:
+    raise SystemExit("candidate sandbox could not clear ambient capabilities")
+header = CapabilityHeader(LINUX_CAPABILITY_VERSION_3, 0)
+if libc.capset(ctypes.byref(header), (CapabilityData * 2)()) != 0:
+    raise SystemExit("candidate sandbox could not clear process capabilities")
+os.execv(sys.argv[1], sys.argv[1:])
+"""
 
 
 def _new_private(path):
@@ -214,7 +251,7 @@ def _asset_digests(root):
         preflight._protected_directories(parent, 0)
         for entry in sorted(parent.iterdir()):
             with preflight._protected_file(entry, 0) as stream:
-                contents[str(entry.relative_to(directory))] = hashlib.file_digest(stream, "sha256").hexdigest()
+                contents[str(entry.relative_to(directory))] = preflight.file_sha256(stream)
     return contents
 
 
@@ -290,10 +327,10 @@ def _candidate_sandbox(candidate, area):
         "ReadWritePaths=" + " ".join(writable),
     )
     options = [f"--property={argument}" for argument in properties]
-    # Only the trusted launchers can create the PID namespace and drop the bootstrap capabilities.
+    # Drop the bootstrap capabilities without giving candidate code access to procfs.
     return _command("/usr/bin/systemd-run", "--quiet", "--pipe", "--wait", "--collect", *options,
-                    "/usr/bin/unshare", "--pid", "--fork", "--kill-child", "--", "/usr/bin/setpriv",
-                    "--bounding-set=-all", "--inh-caps=-all", "--ambient-caps=-all", "--no-new-privs", "--",
+                    "/usr/bin/unshare", "--pid", "--fork", "--kill-child", "--",
+                    "/usr/bin/python3", "-I", "-S", "-B", "-c", _SANDBOX_EXEC,
                     candidate / "bin/python", "-I", "-B", "-m", "dss_client.platform.release_state", area,
                     timeout=180, env=preflight._ENV)
 

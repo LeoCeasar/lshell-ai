@@ -9,7 +9,14 @@ Install only the Client for standalone mode.
 
 ## Install the Client
 
-Use Ubuntu 24.04 with the default OpenSSH systemd service. Keep a separate administrator SSH session open.
+Use the same installation commands on both Ubuntu versions. The installer detects the Ubuntu version and creates a virtual environment in `/opt/dss` with the system Python.
+
+| Ubuntu | System Python | OpenSSH systemd unit |
+| --- | --- | --- |
+| 22.04 | 3.10 | `ssh.service` |
+| 24.04 | 3.12 | `ssh.service` or `ssh.socket` |
+
+Keep a separate administrator SSH session open during installation.
 Use `devops` only for controlled access. Give this account no sudo rights or direct access to the Docker socket.
 
 Run these commands as root from a root-owned checkout of this repository.
@@ -28,6 +35,8 @@ Keep the loopback entry for the activation test.
 client/deploy/install-client.sh --prepare --from-source \
   --source 192.0.2.10/32 --source 127.0.0.1/32 --ssh-control-user operator
 ```
+
+For an offline installation, replace `--from-source` with `--wheelhouse /path/to/wheelhouse`. Use a wheelhouse that matches the system Python version and CPU architecture.
 
 Add the public keys for the AI agent and the `devops` test connection to `/home/devops/.ssh/authorized_keys`.
 Give `devops` ownership of the `.ssh` directory and the file. Set their modes to `0700` and `0600`, respectively.

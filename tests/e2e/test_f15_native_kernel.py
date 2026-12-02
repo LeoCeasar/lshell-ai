@@ -83,6 +83,7 @@ with ZipFile(wheel) as archive:
             archive.extract(member, package)
 bin_dir = Path("/opt/dss/bin")
 bin_dir.mkdir()
+(bin_dir / "python").symlink_to(sys.executable)
 launcher = bin_dir / "lshell"
 launcher.write_text("""#!/usr/bin/python3.12 -IB
 import sys

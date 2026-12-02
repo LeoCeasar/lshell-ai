@@ -8,7 +8,7 @@ import preflight
 from extra_units import extra_unit
 from release_switch import _move_without_replace, _private_contents
 from ssh_cutover import _sync_directory, _unit_fields, new_file, systemctl
-from uninstall import SYSTEMD, UNITS, _verify_units, native_units, verify_optional_destination, verify_optional_ownership
+from uninstall import SYSTEMD, UNITS, _verify_units, companion_units, verify_optional_destination, verify_optional_ownership
 
 
 CONTROL = Path("/etc/systemd/system.control")
@@ -51,7 +51,7 @@ def authorized_masks(state, token):
     masks = {}
     entries = {entry.name for entry in _anchors(token).iterdir()}
     additional = sorted(name for name in entries if extra_unit(name))
-    for name in (*UNITS, *native_units(known=entries), *additional):
+    for name in (*UNITS, *companion_units(known=entries), *additional):
         path = CONTROL / name
         anchor = _anchors(token) / name
         if os.path.lexists(path):
@@ -80,7 +80,7 @@ def mask_units(state, token, *, optional=()):
             fragment = SYSTEMD / name
             verify_optional_ownership(fragment, state)
             verify_optional_destination(fragment, allow_public=True)
-    names = (*UNITS, *native_units(), *sorted(set(optional)))
+    names = (*UNITS, *companion_units(), *sorted(set(optional)))
     if not os.path.lexists(record):
         for name in names:
             if os.path.lexists(CONTROL / name):

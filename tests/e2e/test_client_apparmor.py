@@ -38,7 +38,8 @@ entry = Path("/opt/dss/bin/dss-shell")
 assert entry.read_bytes().splitlines()[0] == b"#!/opt/dss/bin/python -IB"
 run(apparmor, "--check", status=1)
 site = Path("/run/dss-site-apparmor")
-site.write_text("abi <abi/4.0>,\nprofile dss-login /opt/dss/site-only { }\n")
+abi = "3.0" if freedesktop_os_release()["VERSION_ID"] == "22.04" else "4.0"
+site.write_text(f"abi <abi/{abi}>,\nprofile dss-login /opt/dss/site-only {{ }}\n")
 run(parser, "-K", "-a", site)
 collision = run(apparmor, "--install", status=1)
 assert "differs" in collision.stderr, collision.stderr
@@ -156,7 +157,7 @@ with open("/proc/self/attr/apparmor/current") as attribute:
     assert attribute.read().strip() == "dss-login (enforce)"
 denied(lambda: open("/tmp/dss-readable-control"))
 denied(lambda: subprocess.run(["/tmp/dss-readable-control"], check=True))
-denied(lambda: subprocess.run(["/usr/bin/python3.12", "-V"], check=True))
+denied(lambda: subprocess.run([f"/usr/bin/python{sys.version_info.major}.{sys.version_info.minor}", "-V"], check=True))
 denied(lambda: subprocess.run(["/usr/bin/bash", "-c", "true"], check=True))
 denied(lambda: connect("/run/dss-unapproved.sock"))
 denied(lambda: connect("/run/dss/native-audit.sock"))

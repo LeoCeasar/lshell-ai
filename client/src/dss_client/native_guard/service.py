@@ -5,15 +5,13 @@ import os
 from pathlib import Path
 import pwd
 import signal
-import socket
 from threading import Event
 
-from dss_shared.policy import PolicyError
 from dss_shared.protocol import Response
 
 from dss_client.audit.execution_log import GUARD_EXECUTION_LOG, ExecutionEvent, ExecutionLog
 from dss_client.broker.execution import OperationSlots
-from dss_client.broker.socket_server import Endpoint, serve
+from dss_client.broker.socket_server import Endpoint, serve, socket_from_supervisor
 from dss_client.handlers.gpu import GPU_COMMANDS
 from dss_client.handlers.system import SYSTEM_COMMANDS
 from dss_client.policy.diagnostics import load_activated_diagnostics
@@ -55,21 +53,6 @@ def dispatcher(policy_reader, execution_log, *, slots=OperationSlots.for_uid, di
     return dispatch
 
 
-def _socket_from_supervisor(path: Path):
-    if os.environ.get("LISTEN_PID") != str(os.getpid()) or os.environ.get("LISTEN_FDS") != "1":
-        raise PolicyError("service requires one socket from its supervisor")
-    listener = socket.socket(fileno=3)
-    try:
-        if (listener.family != socket.AF_UNIX or listener.type != socket.SOCK_STREAM
-                or listener.getsockname() != str(path)
-                or not listener.getsockopt(socket.SOL_SOCKET, socket.SO_ACCEPTCONN)):
-            raise PolicyError("service received the wrong listening socket")
-        return listener
-    except BaseException:
-        listener.close()
-        raise
-
-
 def main():
     owner = pwd.getpwnam("dss-guard")
     account = pwd.getpwnam("devops")
@@ -84,6 +67,6 @@ def main():
     stop = Event()
     signal.signal(signal.SIGTERM, lambda _sig, _frame: stop.set())
     signal.signal(signal.SIGINT, lambda _sig, _frame: stop.set())
-    with _socket_from_supervisor(GUARD_SOCKET) as listener:
+    with socket_from_supervisor(GUARD_SOCKET) as listener:
         serve(listener, endpoint, stop)
     return 0

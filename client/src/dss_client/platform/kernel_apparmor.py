@@ -5,6 +5,7 @@ from contextlib import nullcontext
 import hashlib
 import os
 from pathlib import Path
+from platform import freedesktop_os_release
 import re
 import stat
 import subprocess
@@ -27,15 +28,36 @@ INSTALL_STATE = Path("/var/lib/dss-install")
 LIVE_PROFILES = Path("/sys/kernel/security/apparmor/policy/profiles")
 _ENV = {"PATH": "/usr/bin:/usr/sbin", "LC_ALL": "C"}
 _DISCONNECTED_PREFIX = Path("/dss-apparmor-disconnected")
-_PROFILE_PREAMBLE = re.compile(
-    rb"(?:[ \t]*\n)*abi[ \t]+<abi/4\.0>[ \t]*,[ \t]*\n"
-    rb"(?:(?:[ \t]*|@\{[A-Z][A-Z0-9_]*\}[ \t]*=[ \t]*[A-Za-z0-9_./*\[\] \t-]+)\n)*",
+_POLICY_LIMIT = 1 << 20
+_PROFILE_PREAMBLE = (
+    rb"(?:[ \t]*\n)*abi[ \t]+<abi/%s>[ \t]*,[ \t]*\n"
+    rb"(?:(?:[ \t]*|@\{[A-Z][A-Z0-9_]*\}[ \t]*=[ \t]*[A-Za-z0-9_./*\[\] \t-]+)\n)*"
 )
 _PROFILE_HEADER = re.compile(
-    rb"profile[ \t]+dss-login[ \t]+/opt/dss/bin/dss-shell[ \t]+flags[ \t]*=[ \t]*"
-    rb"\(([^()\n]*)\)[ \t]*\{[ \t]*\n",
+    rb"profile[ \t]+dss-login[ \t]+/opt/dss/bin/dss-shell[ \t]+"
+    rb"(?:flags[ \t]*=[ \t]*\(([^()\n]*)\)[ \t]*)?\{[ \t]*\n",
 )
 _PROFILE_FLAGS = (b"attach_disconnected", b"attach_disconnected.path=" + os.fsencode(_DISCONNECTED_PREFIX))
+
+
+def _jammy():
+    try:
+        release = freedesktop_os_release()
+    except OSError:
+        return False
+    return (release.get("ID"), release.get("VERSION_ID")) == ("ubuntu", "22.04")
+
+
+def profile_source(path):
+    source = read_protected_file(path, 16384)
+    if not _jammy():
+        return source
+    prefix = os.fsencode(_DISCONNECTED_PREFIX)
+    # The listening sockets are created by systemd in the host mount namespace.
+    # Jammy can therefore reject all disconnected socket paths.
+    source = source.replace(b" flags=(" + b", ".join(_PROFILE_FLAGS) + b")", b"")
+    lines = [line for line in source.splitlines(keepends=True) if not line.lstrip().startswith(prefix + b"/")]
+    return b"".join(lines).replace(b"abi <abi/4.0>,", b"abi <abi/3.0>,", 1).replace(b"python3.12", b"python3.10")
 
 
 def _read_kernel_text(path):
@@ -52,7 +74,16 @@ def live_profile(name=PROFILE_NAME):
         raise PolicyError("ambiguous DSS AppArmor profile")
     directory = candidates[0]
     mode = _read_kernel_text(directory / "mode")
-    digest = _read_kernel_text(directory / "raw_sha256")
+    try:
+        digest = _read_kernel_text(directory / "raw_sha256")
+    except FileNotFoundError:
+        if not _jammy():
+            raise
+        with (directory / "raw_data").open("rb") as stream:
+            payload = stream.read(_POLICY_LIMIT + 1)
+        if not payload or len(payload) > _POLICY_LIMIT:
+            raise PolicyError("invalid kernel AppArmor policy bytes")
+        digest = hashlib.sha256(payload).hexdigest()
     if re.fullmatch(r"[0-9a-f]{64}", digest) is None:
         raise PolicyError("invalid kernel AppArmor policy digest")
     return mode, digest
@@ -128,13 +159,14 @@ def _verify_scope(template):
     # The parser enumerates and compiles separately. An include can resolve to a different file at each pass or at boot.
     if re.search(rb"\binclude\b", template):
         raise PolicyError("DSS AppArmor profile must not use include directives")
-    preamble = _PROFILE_PREAMBLE.match(template)
+    abi = rb"3\.0" if _jammy() else rb"4\.0"
+    preamble = re.match(_PROFILE_PREAMBLE % abi, template)
     if not preamble or re.search(rb"\babi\b", template[preamble.end():]):
         raise PolicyError("DSS AppArmor profile must use the fixed ABI and supported preamble")
     # The pinned header follows complete, unquoted preamble lines, so it cannot be part of another parser token.
     declaration = _PROFILE_HEADER.match(template, preamble.end())
-    flags = tuple(sorted(flag.strip() for flag in declaration[1].split(b","))) if declaration else ()
-    if flags != _PROFILE_FLAGS:
+    flags = tuple(sorted(flag.strip() for flag in declaration[1].split(b","))) if declaration and declaration[1] else ()
+    if not declaration or flags != (() if _jammy() else _PROFILE_FLAGS):
         raise PolicyError("DSS AppArmor attachment or mode is outside the installation scope")
     if _parse("-Q", "-N", content=template).splitlines() != [PROFILE_NAME.encode("ascii")]:
         raise PolicyError("only a single DSS AppArmor login profile can be switched")
@@ -143,14 +175,14 @@ def _verify_scope(template):
 def _release_templates(previous, offered):
     require_executable(PARSER)
     _verify_site_markers()
-    templates = tuple(read_protected_file(source, 16384) for source in (previous, offered))
+    templates = tuple(profile_source(source) for source in (previous, offered))
     for template in templates:
         _verify_scope(template)
     return templates, tuple(_compile(template) for template in templates)
 
 
 def check_profile_release(previous, offered, state):
-    current = read_protected_file(previous, 16384)
+    current = profile_source(previous)
     apparmor_asset.verify_owned(POLICY_FILE, state, current)
     _, compiled = _release_templates(previous, offered)
     _require_live(live_profile(), _expected(compiled[0]))
@@ -187,7 +219,7 @@ def enforce(*, check_only, locked_gate=None):
         if not check_only:
             gate.pause_ticket()
         _verify_site_markers()
-        template = read_protected_file(TEMPLATE, 16384)
+        template = profile_source(TEMPLATE)
         try:
             _verify_file(template)
         except FileNotFoundError:

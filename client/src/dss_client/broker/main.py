@@ -29,7 +29,9 @@ from dss_client.policy.gate import RUNTIME_GROUP
 from dss_client.policy.snapshot import ACTIVATED_POLICY, load_execution_snapshot
 from .dispatch import Handler, UserDispatcher, guard_policy_dispatch
 from .execution import OperationSlots
-from .socket_server import ADMIN_SOCKET, GUARD_POLICY_SOCKET, USER_SOCKET, Endpoint, bound_listener, broker_instance, serve
+from .socket_server import (
+    ADMIN_SOCKET, GUARD_POLICY_SOCKET, USER_SOCKET, Endpoint, bound_listener, broker_instance, serve, socket_from_supervisor,
+)
 
 
 _LOG = logging.getLogger(__name__)
@@ -85,8 +87,13 @@ def main():
     stop = Event()
     signal.signal(signal.SIGTERM, lambda _signum, _frame: stop.set())
     signal.signal(signal.SIGINT, lambda _signum, _frame: stop.set())
-    with (broker_instance((USER_SOCKET, account.pw_gid), (ADMIN_SOCKET, 0), (GUARD_POLICY_SOCKET, runtime_gid)),
-          bound_listener(USER_SOCKET, group=account.pw_gid) as user_listener,
+    endpoints = [(ADMIN_SOCKET, 0), (GUARD_POLICY_SOCKET, runtime_gid)]
+    supervised = any(name in os.environ for name in ("DSS_BROKER_SUPERVISED", "LISTEN_PID", "LISTEN_FDS"))
+    if not supervised:
+        endpoints.append((USER_SOCKET, account.pw_gid))
+    with (broker_instance(*endpoints),
+          (socket_from_supervisor(USER_SOCKET) if supervised else bound_listener(USER_SOCKET, group=account.pw_gid))
+          as user_listener,
           bound_listener(ADMIN_SOCKET, group=0, admin=True) as admin_listener,
           bound_listener(GUARD_POLICY_SOCKET, group=runtime_gid) as guard_listener):
         store = approval_store()

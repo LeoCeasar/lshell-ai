@@ -40,13 +40,18 @@ def _log_mode(template):
     mode = None
     for line in template.splitlines():
         fields = line.split()
-        if not fields or fields[0].startswith(b"#"):
+        if not fields:
             continue
         fields = b" ".join(fields)
         if fields.startswith(b"d ") and fields[2:] in (_DIRECTORIES | _NATIVE_DIRECTORIES) - directories:
             directories.add(fields[2:])
             continue
-        match = re.fullmatch(rb"f /var/log/dss/shell/devops\.log :(0640|0600) :devops :root -", fields)
+        if fields.startswith(b"# DSS shell log mode"):
+            match = re.fullmatch(rb"# DSS shell log mode (0640|0600)", fields)
+        elif fields.startswith(b"#"):
+            continue
+        else:
+            match = re.fullmatch(rb"f /var/log/dss/shell/devops\.log :(0640|0600) :devops :root -", fields)
         if match is None or mode is not None:
             raise PolicyError("unsupported DSS tmpfiles directive for release exchange")
         mode = int(match[1], 8)
@@ -122,18 +127,19 @@ def prepare_shell_log(template, uid):
             try:
                 os.setxattr(fd, _XATTR, owner)
             except OSError as exc:
-                if not os.path.lexists(OWNER) and exc.errno in (errno.ENOTSUP, errno.EPERM):
-                    # Still support initial installation on a filesystem without trusted attributes.
-                    return
-                raise
+                if os.path.lexists(OWNER) or exc.errno not in (errno.ENOTSUP, errno.EPERM):
+                    raise
+                # A filesystem without trusted attributes can create a log but cannot exchange its mode.
+                owner = None
             if _attribute(fd, _ACL) is not None:
                 os.removexattr(fd, _ACL)
             os.fchown(fd, *identity)
             os.fchmod(fd, mode)
             os.fsync(fd)
-            create_if_missing(OWNER, owner + b"\n", mode=0o600)
-            if _reservation() != owner:
-                raise PolicyError("the DSS shell log ownership reservation changed")
+            if owner is not None:
+                create_if_missing(OWNER, owner + b"\n", mode=0o600)
+                if _reservation() != owner:
+                    raise PolicyError("the DSS shell log ownership reservation changed")
             rename_without_replace(temporary, SHELL_LOG)
             _sync_dir(SHELL_LOG.parent)
         finally:

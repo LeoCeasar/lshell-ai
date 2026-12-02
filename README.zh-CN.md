@@ -9,7 +9,14 @@ Server 提供集中策略管理、审批和审计记录。
 
 ## 安装 Client
 
-使用默认 OpenSSH systemd 服务的 Ubuntu 24.04。保留一条独立的管理员 SSH 会话。
+两个 Ubuntu 版本使用同一套安装命令。安装器自动识别 Ubuntu 版本，并使用系统 Python 在 `/opt/dss` 创建虚拟环境。
+
+| Ubuntu | 系统 Python | OpenSSH systemd 单元 |
+| --- | --- | --- |
+| 22.04 | 3.10 | `ssh.service` |
+| 24.04 | 3.12 | `ssh.service` 或 `ssh.socket` |
+
+安装期间保留一条独立的管理员 SSH 会话。
 将 `devops` 仅用于受控访问。该账号不得拥有 sudo 权限或直接访问 Docker 套接字。
 
 在 root 持有的本仓库源码目录中，以 root 执行以下命令。
@@ -27,6 +34,8 @@ apt-get install apparmor auditd at cron dbus-user-session libpam-systemd \
 client/deploy/install-client.sh --prepare --from-source \
   --source 192.0.2.10/32 --source 127.0.0.1/32 --ssh-control-user operator
 ```
+
+离线安装时，将 `--from-source` 替换为 `--wheelhouse /path/to/wheelhouse`。使用与系统 Python 版本和 CPU 架构匹配的 wheel 包。
 
 将 AI 智能体和 `devops` 测试连接的公钥添加到 `/home/devops/.ssh/authorized_keys`。
 将 `.ssh` 目录和该文件的属主设为 `devops`，权限分别设为 `0700` 和 `0600`。

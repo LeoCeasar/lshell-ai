@@ -1,0 +1,13 @@
+[Unit]
+Description=DSS Client user broker socket
+PartOf=dss-broker.service dss-client.target
+Requires=dss-runtime.service
+After=dss-runtime.service
+
+[Socket]
+ListenStream=/run/dss/broker.sock
+SocketUser=root
+SocketGroup=devops
+SocketMode=0660
+RemoveOnStop=yes
+Backlog=8

@@ -1,6 +1,7 @@
 """Require an enforce-mode AppArmor label at the real DSS login entry."""
 
 from pathlib import Path
+import hashlib
 
 import pytest
 
@@ -52,4 +53,21 @@ def test_live_profile_requires_both_mode_and_compiled_policy_digest(tmp_path, mo
     assert apparmor.live_profile() == ("complain", "f" * 64)
     (profile / "raw_sha256").write_bytes(b"wrong digest\n")
     with pytest.raises(PolicyError, match="digest"):
+        apparmor.live_profile()
+
+
+def test_jammy_checks_the_exact_kernel_policy_bytes(tmp_path, monkeypatch):
+    from dss_client.platform import kernel_apparmor as apparmor
+
+    monkeypatch.setattr(apparmor, "LIVE_PROFILES", tmp_path)
+    profile = tmp_path / "dss-login.12"
+    profile.mkdir()
+    (profile / "name").write_bytes(b"dss-login\n")
+    (profile / "mode").write_bytes(b"enforce\n")
+    (profile / "raw_data").write_bytes(b"compiled policy")
+    (profile / "raw_sha1").write_bytes(b"0" * 40 + b"\n")
+    monkeypatch.setattr(apparmor, "_jammy", lambda: True)
+    assert apparmor.live_profile() == ("enforce", hashlib.sha256(b"compiled policy").hexdigest())
+    (profile / "raw_data").write_bytes(b"")
+    with pytest.raises(PolicyError, match="policy bytes"):
         apparmor.live_profile()

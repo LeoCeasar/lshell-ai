@@ -31,11 +31,17 @@ def test_released_units_own_the_expected_sockets_identities_and_resource_limits(
         assert service["Service"]["User"] == account
         assert service["Service"]["NoNewPrivileges"] == "yes"
         assert service["Service"]["ProtectSystem"] == "strict"
+        assert service["Service"]["Sockets"] == f"dss-{name}.socket"
         assert set(service["Service"]["RestrictAddressFamilies"].split()) == families
         assert all(service["Service"][option] for option in ("MemoryMax", "TasksMax", "CPUQuota"))
         if name != "broker":
             assert service["Service"]["CapabilityBoundingSet"] == ""
-            assert service["Service"]["Sockets"] == f"dss-{name}.socket"
+    broker = unit("dss-broker.socket")
+    assert set(broker["Unit"]["PartOf"].split()) == {"dss-broker.service", "dss-client.target"}
+    assert broker["Socket"]["ListenStream"] == "/run/dss/broker.sock"
+    assert (broker["Socket"]["SocketUser"], broker["Socket"]["SocketGroup"], broker["Socket"]["SocketMode"]) == (
+        "root", "devops", "0660",
+    )
     guard, http = (unit(f"dss-{name}.socket")["Socket"] for name in ("guard", "http"))
     assert (guard["ListenStream"], guard["SocketGroup"], guard["SocketMode"]) == ("/run/dss/guard.sock", "devops", "0660")
     assert (http["ListenStream"], http["SocketUser"], http["SocketMode"]) == ("/run/dss/health.sock", "root", "0600")
