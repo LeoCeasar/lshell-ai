@@ -205,9 +205,10 @@ def _read_json(response, deadline, *, maximum=_MAX_RESPONSE_BYTES):
         remaining_time(deadline)
         part = response.read1(min(65536, maximum + 1 - len(data)))
         if not part:
+            # The deadline timer can wake a stalled TLS read with EOF.
+            remaining_time(deadline)
             if response.length not in (None, 0):
                 raise CenterError("INCOMPLETE_CENTER_RESPONSE", status=response.status)
-            remaining_time(deadline)
             return decode_canonical(bytes(data))
         data.extend(part)
     raise CenterError("INVALID_CENTER_RESPONSE", status=response.status)

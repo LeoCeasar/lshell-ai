@@ -172,6 +172,11 @@ def _provision():
     _directory(CONFIG)
     assets = PRODUCT / "share/dss"
     _asset(assets / "login/dss-shell", SHELL, mode=0o755)
+    session_adapter = assets / "login/dss-session-bash"
+    if session_adapter.is_file():
+        _directory(PRODUCT / "libexec")
+        _directory(PRODUCT / "libexec/dss-session")
+        _asset(session_adapter, PRODUCT / "libexec/dss-session/bash", mode=0o755)
     native = assets / "login/dss-native-request"
     if native.is_file():
         _asset(native, PRODUCT / "bin/dss-native-request", mode=0o755)

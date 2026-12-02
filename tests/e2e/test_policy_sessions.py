@@ -1,17 +1,19 @@
 """Verify policy publication with actual Linux users and SSH connections."""
 
+from contextlib import ExitStack
 import json
 import os
 from pathlib import Path
 import pwd
 import select
 import shutil
+import socket
 import subprocess
 from time import monotonic, sleep
 
 import pytest
 
-from test_ssh import HOST, PORT, ssh, ssh_options
+from test_ssh import HOST, PORT, is_policy_denial, ssh, ssh_options
 
 
 pytestmark = pytest.mark.skipif(
@@ -21,7 +23,7 @@ pytestmark = pytest.mark.skipif(
 
 
 @pytest.fixture
-def installed():
+def installed(request):
     from dss_client.policy.activation import PolicyActivation
     from dss_client.shell.sessions import SHELL_CONFIG, SHELL_ENTRY, SHELL_PROGRAM
 
@@ -39,11 +41,11 @@ def installed():
     os.chown(shell_log, account.pw_uid, 0)
     config.parent.mkdir(mode=0o755)
     SHELL_ENTRY.parent.mkdir(parents=True, exist_ok=True)
+    native_fixture = "" if getattr(request, "param", False) else "sessions.native_commands = lambda _: set()\n"
     SHELL_ENTRY.write_text(
         "#!/usr/bin/python3\nimport sys\nsys.path[:0]=['/src/client/src','/src/shared/src']\n"
         "from dss_client.shell import sessions\nsessions.require_session_profile = lambda: None\n"
-        "# Synthetic native commands exercise publication and interactive session revocation.\n"
-        "sessions.native_commands = lambda _: set()\n"
+        f"{native_fixture}"
         "raise SystemExit(sessions.main())\n",
         encoding="utf-8",
     )
@@ -63,23 +65,25 @@ def installed():
         shutil.rmtree(state)
 
 
-def _compiled(generation, *, allow):
+def _compiled(generation, *, allow, mixed=False):
     from dss_client.policy.compiler import compile_policy
     from dss_client.policy.merge import build_effective_policy
     from dss_client.policy.registry import Registry
     from dss_shared.policy import Boundary, PolicyTable
 
-    registry = Registry.from_data({"version": 2, "available": {
+    available = {
         "system.disk_usage": {"routes": [{"backend": "native", "argv": ["/usr/bin/df", "-h"]}]},
         "fixture.wait": {"routes": [{"backend": "native", "argv": ["/usr/bin/sleep", "20"]}]},
-    }})
-    boundary = Boundary.from_data({"version": 2, "allowed_capabilities": ["system.disk_usage", "fixture.wait"]})
+    }
+    if mixed:
+        available["system.uptime"] = {"routes": [{"backend": "local_guard", "argv": ["/usr/bin/uptime"]}]}
+    registry = Registry.from_data({"version": 2, "available": available})
+    boundary = Boundary.from_data({"version": 2, "allowed_capabilities": list(available)})
     rule = PolicyTable.from_data({"version": 2, "default_action": "deny", "permissions": {
-        "system.disk_usage": {"decision": "allow" if allow else "deny"},
-        "fixture.wait": {"decision": "allow" if allow else "deny"},
+        name: {"decision": "allow" if allow else "deny"} for name in available
     }})
     effective = build_effective_policy(registry, boundary, rule, native_enabled=True)
-    return compile_policy(effective, generation=generation)
+    return compile_policy(effective, generation=generation, cli_enabled=mixed)
 
 
 def _run_ssh_shell():
@@ -100,6 +104,101 @@ def _wait_for_query(shell):
             break
         output.extend(block)
     assert b"Filesystem" in output and shell.poll() is None, output
+
+
+@pytest.mark.parametrize("installed", [True], indirect=True)
+def test_force_command_checks_every_command_in_the_same_ssh_session(installed, tmp_path):
+    from dss_client.audit.execution_log import GUARD_EXECUTION_LOG
+    from dss_client.native_guard.service import GUARD_SOCKET
+    from dss_client.shell.integration import validate_effective_sshd_profile
+    from dss_client.shell.sessions import SESSION_CONFIG_NAME, SESSION_EXEC_DIR
+    from test_read_services import _quota, _shell, _worker
+
+    compiled = _compiled(1, allow=True, mixed=True)
+    guard = pwd.getpwnam("dss-guard")
+    devops = pwd.getpwnam("devops")
+    with socket.socket() as listener:
+        listener.bind((HOST, 0))
+        port = listener.getsockname()[1]
+    profile = tmp_path / "sshd_config"
+    original = Path("/etc/ssh/dss-p0-sshd.conf").read_text()
+    profile.write_text(
+        original.replace(f"Port {PORT}\n", f"Port {port}\n")
+        .replace("PidFile /run/dss-p0/sshd.pid\n", f"PidFile {tmp_path / 'sshd.pid'}\n")
+        .replace(
+            "Match User devops\n", "Match User devops\n    ForceCommand /opt/dss/bin/dss-shell --ssh-session\n",
+        ),
+    )
+    sshd = ["/usr/sbin/sshd", "-f", str(profile)]
+    config = subprocess.check_output(
+        [*sshd, "-T", "-C", f"user=devops,addr={HOST},host=localhost,laddr={HOST},lport={port}"], text=True,
+    )
+
+    def connect(user, command=None, *, stdin=None):
+        args = ["ssh", *ssh_options(user), "-o", f"HostKeyAlias=[{HOST}]:{PORT}", "-p", str(port),
+                "-T" if stdin is None else "-tt", f"{user}@{HOST}"]
+        if command is not None:
+            args.append(command)
+        return subprocess.run(args, input=stdin, capture_output=True, text=True, timeout=10, check=False)
+
+    with ExitStack() as stack:
+        entry = stack.enter_context(_shell(compiled))
+        stack.enter_context(_quota())
+        GUARD_EXECUTION_LOG.mkdir(parents=True, mode=0o700, exist_ok=True)
+        os.chown(GUARD_EXECUTION_LOG, guard.pw_uid, guard.pw_gid)
+        stack.callback(shutil.rmtree, GUARD_EXECUTION_LOG)
+        SESSION_EXEC_DIR.mkdir(parents=True)
+        adapter = SESSION_EXEC_DIR / "bash"
+        adapter.write_text(
+            "#!/usr/bin/python3\nimport sys\nsys.path[:0]=['/src/client/src','/src/shared/src']\n"
+            "from dss_client.shell.session_command import main\nraise SystemExit(main())\n",
+        )
+        adapter.chmod(0o755)
+        stack.callback(shutil.rmtree, SESSION_EXEC_DIR)
+        installed.publish(compiled)
+        stack.enter_context(
+            _worker(GUARD_SOCKET, "dss_client.native_guard.service", "dss-guard", audience=devops.pw_gid),
+        )
+        server = stack.enter_context(subprocess.Popen([*sshd, "-D", "-e"], stderr=subprocess.PIPE))
+        try:
+            deadline = monotonic() + 5
+            while True:
+                try:
+                    with socket.create_connection((HOST, port), timeout=0.2):
+                        break
+                except ConnectionRefusedError:
+                    if server.poll() is not None or monotonic() >= deadline:
+                        pytest.fail(f"test sshd did not listen on port {port}")
+                    sleep(0.05)
+
+            query = f"{entry} system uptime"
+            interactive = connect("devops", stdin=f"{query}\n/usr/bin/df -h\n{query}\nexit\n")
+            assert interactive.returncode == 0, interactive
+            assert interactive.stdout.count("load average") == 2 and is_policy_denial(interactive), interactive
+            assert "Filesystem" not in interactive.stdout
+
+            allowed = connect("devops", query)
+            denied = connect("devops", "/usr/bin/id -un")
+            assert allowed.returncode == 0 and "load average" in allowed.stdout, allowed
+            assert denied.returncode != 0 and is_policy_denial(denied) and not denied.stdout.strip(), denied
+            events = [json.loads(line) for line in next(GUARD_EXECUTION_LOG.glob("*.jsonl")).read_text().splitlines()]
+            assert [event["operation"] for event in events] == ["system.uptime"] * 3
+            validate_effective_sshd_profile(config)
+
+            session_config = installed.shell_config.with_name(SESSION_CONFIG_NAME)
+            session_content = session_config.read_bytes()
+            session_config.write_bytes(installed.shell_config.read_bytes())
+            rejected = connect("devops", query)
+            assert rejected.returncode == 1 and "DSS policy unavailable" in rejected.stderr, rejected
+            session_config.write_bytes(session_content)
+
+            installed.emergency_pause()
+            paused = connect("devops", stdin="exit\n")
+            assert paused.returncode != 0 and "DSS policy unavailable" in paused.stdout + paused.stderr, paused
+            assert connect("aiops", "id -un").stdout.strip() == "aiops"
+        finally:
+            server.terminate()
+            server.wait(timeout=5)
 
 
 def test_live_policy_change_ends_old_session_and_processes(installed):

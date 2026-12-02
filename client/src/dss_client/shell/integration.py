@@ -5,6 +5,9 @@ from ipaddress import ip_network
 import re
 
 
+SSH_FORCE_COMMAND = "/opt/dss/bin/dss-shell --ssh-session"
+
+
 def _replace_line(text: str, pattern: str, replacement: str) -> str:
     result, matches = re.subn(pattern, lambda _: replacement, text, flags=re.MULTILINE)
     if matches != 1:
@@ -59,9 +62,9 @@ def validate_effective_sshd_profile(effective_sshd_config: str) -> None:
     """Reject server-level SSH settings incompatible with the tested shell entry."""
     force_commands = []
     for line in effective_sshd_config.splitlines():
-        fields = line.split()
+        fields = line.split(maxsplit=1)
         if fields and fields[0].lower() == "forcecommand":
             force_commands.append(fields[1:])
-    if force_commands != [["none"]]:
-        raise ValueError("DSS requires a verified profile without a forced SSH command")
+    if force_commands not in ([["none"]], [[SSH_FORCE_COMMAND]]):
+        raise ValueError("unsupported forced SSH command for DSS shell enforcement")
     validate_sftp_subsystem(effective_sshd_config)

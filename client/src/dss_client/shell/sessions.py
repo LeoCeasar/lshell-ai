@@ -24,12 +24,15 @@ from dss_client.policy.snapshot import (
     ACTIVATED_POLICY, APPROVED_MANIFEST_PIN, MAX_SNAPSHOT_BYTES, read_approved_artifact,
     read_protected_file, require_root_directories,
 )
+from .integration import SSH_FORCE_COMMAND
 
 
 SHELL_ENTRY = Path("/opt/dss/bin/dss-shell")
 SHELL_PROGRAM = Path("/opt/dss/bin/lshell")
 SHELL_CONFIG = Path("/etc/dss/lshell-devops.conf")
+SESSION_CONFIG_NAME = "lshell-session.conf"
 NATIVE_REQUEST = Path("/opt/dss/bin/dss-native-request")
+SESSION_EXEC_DIR = Path("/opt/dss/libexec/dss-session")
 _SHELL_BASE = b"""[global]
 logpath : /var/log/dss/shell/
 loglevel : 4
@@ -58,8 +61,8 @@ def verify_shell_configuration(directory, *, pin, config):
     return fragment
 
 
-def native_commands(fragment):
-    """Read the exact native invocations from the already verified compiler output."""
+def _shell_commands(fragment):
+    """Read the allowlist from the already verified compiler output."""
     parser = ConfigParser(interpolation=None)
     try:
         parser.read_string(fragment.decode("utf-8"))
@@ -68,15 +71,36 @@ def native_commands(fragment):
         raise PolicyError("invalid approved lshell allow list") from exc
     if not isinstance(commands, list) or any(not isinstance(command, str) for command in commands):
         raise PolicyError("invalid approved lshell allow list")
-    return set(commands) - {DSSCTL_ENTRY}
+    return set(commands)
 
 
-def verify_candidate_shell(directory, fragment, commands, *, program=SHELL_PROGRAM):
+def native_commands(fragment):
+    return _shell_commands(fragment) - {DSSCTL_ENTRY}
+
+
+def session_policy(fragment):
+    """Derive the ordinary session policy from the same approved generation."""
+    allowed = repr(sorted(_shell_commands(fragment) & {DSSCTL_ENTRY})).encode("ascii")
+    return b"".join(
+        line.partition(b" : ")[0] + b" : " + allowed + b"\n"
+        if line.startswith((b"allowed : ", b"overssh : ")) else line
+        for line in fragment.splitlines(keepends=True)
+    )
+
+
+def verify_session_configuration(config, fragment):
+    path = config.with_name(SESSION_CONFIG_NAME)
+    if read_protected_file(path, MAX_SNAPSHOT_BYTES + len(_SHELL_BASE)) != shell_configuration(session_policy(fragment)):
+        raise PolicyError("installed lshell session configuration drift")
+
+
+def verify_candidate_shell(directory, fragment, commands, *, program=SHELL_PROGRAM, denied=()):
     require_executable(program)
     with tempfile.NamedTemporaryFile(prefix=".validate-", dir=directory) as candidate:
         candidate.write(shell_configuration(fragment))
         candidate.flush()
-        samples = [(command, True) for command in commands] + [("dss-policy-probe-unregistered", False)]
+        samples = [(command, True) for command in commands]
+        samples.extend((command, False) for command in (*denied, "dss-policy-probe-unregistered"))
         for command, expected in samples:
             try:
                 run = subprocess.run(
@@ -194,6 +218,12 @@ def main():
         sys.stderr.write("Invalid DSS login request\n")
         return 1
     try:
+        if arguments == ["-c", SSH_FORCE_COMMAND]:
+            if not os.environ.get("SSH_CONNECTION"):
+                raise PolicyError("forced DSS session requires an SSH connection")
+            # sshd passes ForceCommand to the login shell and preserves the original request separately.
+            original = os.environ.get("SSH_ORIGINAL_COMMAND")
+            arguments = [] if original is None else ["-c", original]
         require_session_profile()
         account = controlled_account()
         if os.getuid() != account.pw_uid or os.geteuid() != account.pw_uid:
@@ -204,22 +234,27 @@ def main():
         fragment = verify_shell_configuration(ACTIVATED_POLICY.parent, pin=APPROVED_MANIFEST_PIN, config=SHELL_CONFIG)
         native = native_commands(fragment)
         allow_probe = allow_probe and PROBE_COMMAND not in native
+        command = arguments[1] if arguments else None
+        config = SHELL_CONFIG
+        if native and command not in native:
+            verify_session_configuration(config, fragment)
+            config = config.with_name(SESSION_CONFIG_NAME)
         gate.admit_shell(allow_probe=allow_probe)
         env = {
             "HOME": account.pw_dir, "USER": account.pw_name, "LOGNAME": account.pw_name,
             "PATH": "/usr/bin:/bin", "LC_ALL": "C.UTF-8", "LSHELL_SESSION_DIR": "/run/dss/sessions",
         }
         env.update({name: os.environ[name] for name in ("TERM", "SSH_CONNECTION") if name in os.environ})
-        invocation = [str(SHELL_PROGRAM), *arguments, "--config", str(SHELL_CONFIG)]
-        if native and not allow_probe:
-            if (not arguments or arguments[1] not in native or "SSH_CLIENT" not in os.environ
-                    or "SSH_TTY" in os.environ
+        if command in native:
+            if ("SSH_CLIENT" not in os.environ or "SSH_TTY" in os.environ
                     or any(os.isatty(fd) for fd in (0, 1, 2))):
                 raise PolicyError("native policy requires a fixed noninteractive command")
             env["SSH_CLIENT"] = os.environ["SSH_CLIENT"]
-            return enter_native_request(arguments[1], env)
+            return enter_native_request(command, env)
+        env["PATH"] = f"{SESSION_EXEC_DIR}:{env['PATH']}"
+        env["TMPDIR"] = "/run/dss/sessions/devops"
         restrict_session_network()
-        os.execve(SHELL_PROGRAM, invocation, env)
+        os.execve(SHELL_PROGRAM, [str(SHELL_PROGRAM), *arguments, "--config", str(config)], env)
     except (KeyError, OSError, PolicyError):
         sys.stderr.write("DSS policy unavailable\n")
         return 1

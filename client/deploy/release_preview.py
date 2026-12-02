@@ -181,6 +181,9 @@ def _copy_state(destination, maintenance_id=None, *, locked_activation=None):
             copy(activation.active / name, state / "active" / name, MAX_SNAPSHOT_BYTES)
         copy(activation.pin, state / activation.pin.name, 65)
         copy(activation.shell_config, config / activation.shell_config.name, MAX_SNAPSHOT_BYTES + MAX_CONFIG_BYTES)
+        session_config = activation.shell_config.with_name("lshell-session.conf")
+        if os.path.lexists(session_config):
+            copy(session_config, config / session_config.name, MAX_SNAPSHOT_BYTES + MAX_CONFIG_BYTES)
         if "health_config" in manifest:
             copy(activation.health_config, config / activation.health_config.name, MAX_CONFIG_BYTES)
         for name in ("client.yaml", "security.yaml", "policy.yaml", "local-overrides.yaml"):
@@ -248,6 +251,10 @@ def install_candidate(target, wheels):
              "--no-index", "--no-input", "--no-cache-dir", "--disable-pip-version-check", *wheels, timeout=90,
              env={**preflight._ENV, "PIP_CONFIG_FILE": os.devnull})
     _asset(target / "share/dss/login/dss-shell", target / "bin/dss-shell", mode=0o755)
+    session_adapter = target / "share/dss/login/dss-session-bash"
+    if session_adapter.is_file():
+        (target / "libexec/dss-session").mkdir(mode=0o755, parents=True, exist_ok=True)
+        _asset(session_adapter, target / "libexec/dss-session/bash", mode=0o755)
     native = target / "share/dss/login/dss-native-request"
     if native.is_file():
         _asset(native, target / "bin/dss-native-request", mode=0o755)

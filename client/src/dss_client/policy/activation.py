@@ -13,8 +13,8 @@ from dss_shared.policy import Backend, PolicyError, require_fields
 
 from dss_client.handlers.health_service import HEALTH_CONFIG, endpoints_from_bytes
 from dss_client.shell.sessions import (
-    SHELL_CONFIG, controlled_account, require_dedicated_uid, revoke_sessions, shell_configuration,
-    verify_candidate_shell, verify_shell_configuration,
+    SESSION_CONFIG_NAME, SHELL_CONFIG, controlled_account, native_commands, require_dedicated_uid, revoke_sessions,
+    session_policy, shell_configuration, verify_candidate_shell, verify_session_configuration, verify_shell_configuration,
 )
 from .compiler import DSSCTL_ENTRY, compile_policy
 from .diagnostics import DiagnosticPolicy
@@ -154,7 +154,10 @@ class PolicyActivation:
         guard = load_activated_snapshot(self.active / "guard.json", pin=self.pin)
         if (guard.generation, guard.mode, guard.managed) != (effective.generation, effective.mode, effective.managed):
             raise PolicyError("execution entrypoints disagree on the active policy")
-        verify_shell_configuration(self.active, pin=self.pin, config=self.shell_config)
+        fragment = verify_shell_configuration(self.active, pin=self.pin, config=self.shell_config)
+        if (native_commands(fragment)
+                and os.path.lexists(self.shell_config.with_name(SESSION_CONFIG_NAME))):
+            verify_session_configuration(self.shell_config, fragment)
         manifest = read_approved_manifest(self.active, self.pin)
         if ACTIVATED_DIAGNOSTICS.name in manifest["files"]:
             if effective.managed is None:
@@ -237,7 +240,14 @@ class PolicyActivation:
             require_root_directories(self.health_config.parent)
         commands = validate_candidate(policy, health_config)
         store = self._store()
-        verify_candidate_shell(store.root, policy.artifacts()["lshell.conf"], commands)
+        fragment = policy.artifacts()["lshell.conf"]
+        verify_candidate_shell(store.root, fragment, commands)
+        session = None
+        native = native_commands(fragment)
+        if native:
+            session = session_policy(fragment)
+            verify_candidate_shell(store.root, session, [name for name in commands if name == DSSCTL_ENTRY],
+                                   denied=sorted(native))
         staged = store.stage(policy)
         candidate = store.verify(staged.generation, expected_digest=staged.manifest_digest)
         manifest = store._read_file(candidate.path / "manifest.json")
@@ -268,7 +278,10 @@ class PolicyActivation:
                 replace_protected_file(self.active / name, content)
             if health_config is not None:
                 replace_protected_file(self.health_config, health_config)
-            replace_protected_file(self.shell_config, shell_configuration(artifacts["lshell.conf"]))
+            replace_protected_file(self.shell_config, shell_configuration(fragment))
+            if session is not None:
+                replace_protected_file(self.shell_config.with_name(SESSION_CONFIG_NAME), shell_configuration(session))
+                verify_session_configuration(self.shell_config, fragment)
             replace_protected_file(self.active / "manifest.json", manifest)
             replace_protected_file(self.pin, candidate.manifest_digest.encode("ascii") + b"\n")
             self.verify_candidate_active(candidate)

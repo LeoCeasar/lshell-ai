@@ -56,7 +56,12 @@ where = ["src"]
     "deploy/uninstall.py",
     "deploy/user_manager.py",
 ]
-"share/dss/login" = ["security/login/dss-shell", "security/login/dss-native-request", "security/login/dss-native-bash"]
+"share/dss/login" = [
+    "security/login/dss-shell",
+    "security/login/dss-native-request",
+    "security/login/dss-native-bash",
+    "security/login/dss-session-bash",
+]
 "share/dss/dbus" = ["security/dbus/dss-devops-login.conf"]
 "share/dss/systemd" = [
     "security/systemd/dss-audit-rotate@.service",

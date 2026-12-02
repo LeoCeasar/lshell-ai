@@ -100,6 +100,8 @@ usepam yes
 
 def test_profile_requires_explicit_source_denial_and_safe_execution(preflight):
     preflight.check_devops_profile(PROFILE, allowed=True)
+    forced = PROFILE.replace("forcecommand none", "forcecommand /opt/dss/bin/dss-shell --ssh-session")
+    preflight.check_devops_profile(forced, allowed=True)
     preflight.check_devops_profile(PROFILE + "denyusers devops\n", allowed=False)
     for before, after in (("disableforwarding yes", "disableforwarding no"),
                           ("forcecommand none", "forcecommand /bin/sh"),

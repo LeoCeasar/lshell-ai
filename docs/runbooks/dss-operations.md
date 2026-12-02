@@ -13,6 +13,18 @@ sudo client/deploy/install-client.sh --preview --user devops \
 
 预览对照现有 SSH 主配置和 Include 的实际结果，输出候选差异与待创建资源。指定当前管理入口涉及的其他账户。非默认端口和监听地址可通过 `--ssh-port` 和 `--ssh-local-address` 纳入探针。新增账号在安装事务中须先锁定，再按实际 UID 复验 sudo、组、Socket 和 SSH。预览结果供安装事务使用，服务启动、第二管理连接和受控登录另行验收。
 
+站点需要在 sshd 层指定强制入口时，在预检前将以下规则加入管理员维护的 SSH 配置，并以 `sshd -T -C` 核对 `devops` 和独立管理账号的生效值。
+
+```sshconfig
+Match User devops
+    ForceCommand /opt/dss/bin/dss-shell --ssh-session
+Match all
+```
+
+安装器仍会将 `devops` 的登录 Shell 设置为 `/opt/dss/bin/dss-shell`。强制入口在显示提示符或处理远程命令前检查准入。进入交互 Shell 后，每条命令由生效的 lshell 策略检查，`dssctl` 请求再由对应的执行服务检查。验收时，在同一会话中依次执行允许、未允许、允许的查询，并核对暂停期间的新会话被拒。已准备或激活的安装会核对现有 SSH 配置摘要，站点变更需安排在安装切换流程中。
+
+含原生规则的策略发布时，DSS 会从同一批准世代生成 `/etc/dss/lshell-session.conf`。交互登录及非原生远程请求使用这份配置。获准的原生固定查询继续走非交互审计入口。如果现有原生策略早于此功能，升级后须通过正式入口重新发布该策略，生成会话配置后才能开放普通会话。
+
 ## Client 初次安装准备
 
 在使用发行版默认 OpenSSH systemd 单元的 Ubuntu 24.04 上，预览通过后保留现有管理会话，用同一候选制品和参数执行准备。准备期间 `devops` 的 SSH 登录暂停，已有 `devops` 会话会退出。

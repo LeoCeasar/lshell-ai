@@ -45,8 +45,14 @@ class ShellIntegrationTests(unittest.TestCase):
         validate_sftp_subsystem("port 22\n")
         validate_sftp_subsystem("subsystem sftp /usr/lib/openssh/sftp-server\n")
 
-    def test_effective_profile_must_use_the_login_shell(self):
+    def test_effective_profile_accepts_only_dss_ssh_entry_points(self):
         validate_effective_sshd_profile("forcecommand none\n")
-        for forced in ("", "forcecommand internal-sftp\n", "forcecommand /usr/bin/true\n"):
+        validate_effective_sshd_profile("forcecommand /opt/dss/bin/dss-shell --ssh-session\n")
+        for forced in (
+            "", "forcecommand internal-sftp\n", "forcecommand /usr/bin/true\n",
+            "forcecommand /opt/dss/bin/dss-shell  --ssh-session\n",
+            "forcecommand /opt/dss/bin/dss-shell --ssh-session extra\n",
+            "forcecommand /opt/dss/bin/dss-shell --ssh-session\nforcecommand none\n",
+        ):
             with self.subTest(forced=forced), self.assertRaises(ValueError):
                 validate_effective_sshd_profile(forced)

@@ -220,11 +220,21 @@ from dss_client.audit.native_writer import main
 raise SystemExit(main())
 """)
     writer.chmod(0o755)
+    cli = bin_dir / "dssctl"
+    cli.write_text("""#!/opt/dss/bin/python -IB
+from dss_client.cli.main import main
+raise SystemExit(main())
+""")
+    cli.chmod(0o755)
 source_assets = assets if use_wheelhouse else Path("/root/f15-assets")
 for name in ("dss-shell", "dss-native-request"):
     target = bin_dir / name
     shutil.copyfile(source_assets / "login" / name, target)
     target.chmod(0o755)
+session_adapter = Path("/opt/dss/libexec/dss-session/bash")
+session_adapter.parent.mkdir(parents=True)
+shutil.copyfile(source_assets / "login/dss-session-bash", session_adapter)
+session_adapter.chmod(0o755)
 run("/usr/sbin/usermod", "-s", bin_dir / "dss-shell", "devops")
 run("/usr/sbin/groupadd", "-r", "dss-runtime")
 account = pwd.getpwnam("devops")
@@ -242,7 +252,7 @@ from dss_client.policy.gate import PublicationGate
 from dss_client.policy.merge import build_effective_policy
 from dss_client.policy.publisher import CandidateStore
 from dss_client.policy.registry import Registry
-from dss_client.shell.sessions import shell_configuration
+from dss_client.shell.sessions import SESSION_CONFIG_NAME, session_policy, shell_configuration
 from dss_shared.policy import Boundary, PolicyTable
 
 routes = {'system.disk_usage': ['/usr/bin/df', '-h'],
@@ -252,7 +262,8 @@ registry = Registry.from_data({'version': 2, 'available': {name: {'routes': [{'b
 boundary = Boundary.from_data({'version': 2, 'allowed_capabilities': list(routes)})
 draft = PolicyTable.from_data({'version': 2, 'default_action': 'deny', 'permissions': {
                                   name: {'decision': 'allow'} for name in routes}})
-compiled = compile_policy(build_effective_policy(registry, boundary, draft, native_enabled=True), generation=1)
+compiled = compile_policy(build_effective_policy(registry, boundary, draft, native_enabled=True),
+                          generation=1, cli_enabled=True)
 files, manifest = CandidateStore._manifest(compiled)
 state = Path('/var/lib/dss')
 for name, contents in files.items():
@@ -260,6 +271,7 @@ for name, contents in files.items():
 (state / 'active/manifest.json').write_bytes(manifest)
 (state / 'approved-manifest.sha256').write_text(sha256(manifest).hexdigest() + '\\n')
 Path('/etc/dss/lshell-devops.conf').write_bytes(shell_configuration(files['lshell.conf']))
+Path('/etc/dss', SESSION_CONFIG_NAME).write_bytes(shell_configuration(session_policy(files['lshell.conf'])))
 PublicationGate().initialize()
 """)
 
@@ -304,6 +316,8 @@ AllowUsers devops aiops
 DisableForwarding yes
 PermitUserRC no
 Include /etc/ssh/sshd_config.d/75-dss-f15-site.conf
+Match User devops
+    ForceCommand /opt/dss/bin/dss-shell --ssh-session
 """)
 run("/usr/sbin/sshd", "-t", "-f", sshd)
 run("/usr/sbin/sshd", "-f", sshd)
@@ -312,6 +326,15 @@ def ssh_args(command, user="devops"):
     return ("/usr/bin/ssh", "-T", "-p", "2222", "-i", identity, "-o", "BatchMode=yes",
             "-o", "StrictHostKeyChecking=yes", "-o", f"UserKnownHostsFile={known_hosts}", "-o", "LogLevel=ERROR",
             user + "@127.0.0.1", command)
+
+query_help = "/opt/dss/bin/dssctl --help"
+arguments = list(ssh_args(query_help))
+arguments[1] = "-tt"
+ordinary = subprocess.run(arguments[:-1], input=f"{query_help}\n/usr/bin/df -h\n{query_help}\nexit\n",
+                          capture_output=True, text=True, timeout=15, check=False)
+assert ordinary.returncode == 0 and ordinary.stdout.count("usage: dssctl") == 2, ordinary
+assert "Filesystem" not in ordinary.stdout and "forbidden" in ordinary.stdout.lower(), ordinary
+assert "usage: dssctl" in run(*ssh_args(query_help)).stdout
 
 def ssh(command, status):
     return run(*ssh_args(command), status=status)
@@ -332,7 +355,9 @@ with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as peer:
                  "/usr/bin/df -h", status=1)
     assert "DSS policy unavailable" in direct.stderr and not records()
     rejected = ssh("/usr/bin/df -a", 1)
-    assert "DSS policy unavailable" in rejected.stderr and not records()
+    denial = rejected.stderr.lower()
+    assert ("lshell: forbidden" in denial or "lshell: unknown syntax" in denial) and not records(), rejected
+    assert not rejected.stdout
     assert not Path("/run/dss/broker.sock").exists()
     assert "Filesystem" in ssh("/usr/bin/df -h", 0).stdout
     assert "dss-f15-missing" in ssh("/usr/bin/df -h /usr/bin/dss-f15-missing", 1).stderr
